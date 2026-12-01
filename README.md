@@ -125,8 +125,10 @@ bun run clippy
 bun run lint
 bunx tsc -b
 
-# Format and apply safe fixes
+# Format with Biome (TypeScript, CSS, JSON) and cargo fmt (wasm/fountain),
+# applying Biome's safe fixes; format:check only reports
 bun run format
+bun run format:check
 
 # Build WASM only
 bun run build:wasm
@@ -153,6 +155,9 @@ bun run preview
 
 # Deploy dist/ folder to any static hosting
 ```
+
+`.github/workflows/format.yml` runs `bun run format:check` on every push to
+`main` and on pull requests.
 
 ### Cloudflare Pages
 
