@@ -3,5 +3,5 @@
 [toolchain]
 channel = "stable"
 targets = ["wasm32-unknown-unknown"]
-components = ["clippy"]
+components = ["clippy", "rustfmt"]
 profile = "minimal"

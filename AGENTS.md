@@ -8,7 +8,8 @@
 
 - After JavaScript or TypeScript changes, run `bun run lint` and then
   `bunx tsc -b`, and fix what they report. `bun run format` applies Biome's
-  formatting and safe fixes.
+  formatting and safe fixes and runs `cargo fmt` on `wasm/fountain`;
+  `bun run format:check`, which CI runs, fails on anything left unformatted.
 - After Rust changes under `wasm/**`, run `bun run clippy` and `bun run test`.
 
 ## WebAssembly

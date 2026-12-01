@@ -10,10 +10,11 @@
     "build": "bun run build:wasm && tsc -b && vite build",
     "build:cloud": "bash cloud_build.sh",
     "lint": "biome check --reporter=rdjson",
-    "format": "biome check --write",
+    "format": "biome check --write && cd wasm/fountain && cargo fmt",
     "test": "cd wasm/fountain && cargo test --release",
     "clippy": "cd wasm/fountain && cargo clippy --all-targets -- -D warnings",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "format:check": "biome format && cd wasm/fountain && cargo fmt --check"
   },
   "dependencies": {
     "@andrewtheguy/fast-qr-wasm": "https://github.com/andrewtheguy/fast_qr/releases/download/v0.0.5/andrewtheguy-fast-qr-wasm-0.0.5.tgz",

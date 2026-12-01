@@ -5,8 +5,10 @@
     "includes": [
       "src/**/*.ts",
       "src/**/*.tsx",
+      "src/**/*.css",
       "scripts/**/*.ts",
-      "vite.config.ts"
+      "vite.config.ts",
+      "*.json"
     ]
   },
   "formatter": {
@@ -19,6 +21,9 @@
       "quoteStyle": "single",
       "semicolons": "always"
     }
+  },
+  "css": {
+    "parser": { "tailwindDirectives": true }
   },
   "assist": { "enabled": true },
   "linter": {
