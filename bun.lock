@@ -6,7 +6,7 @@
       "name": "qrcodesecureshare",
       "dependencies": {
         "@andrewtheguy/fast-qr-wasm": "https://github.com/andrewtheguy/fast_qr/releases/download/v0.0.5/andrewtheguy-fast-qr-wasm-0.0.5.tgz",
-        "@andrewtheguy/rxing-wasm": "https://github.com/andrewtheguy/rxing-reader/releases/download/v0.0.12/andrewtheguy-rxing-wasm-0.0.12.tgz",
+        "@andrewtheguy/rxing-wasm": "https://github.com/andrewtheguy/rxing-reader/releases/download/v0.0.15/andrewtheguy-rxing-wasm-0.0.15.tgz",
         "@radix-ui/react-accordion": "^1.2.12",
         "@radix-ui/react-checkbox": "^1.3.3",
         "@radix-ui/react-dialog": "^1.1.15",
@@ -47,7 +47,7 @@
   "packages": {
     "@andrewtheguy/fast-qr-wasm": ["@andrewtheguy/fast-qr-wasm@https://github.com/andrewtheguy/fast_qr/releases/download/v0.0.5/andrewtheguy-fast-qr-wasm-0.0.5.tgz", {}, "sha512-JLSccfgTmYJYvezsedIh2fqPXouX2kby4BZhm7dy7YCeR4Kv57parK9yD6LkpV6GMqnSmaZpDQCb0Oydwm6fHg=="],
 
-    "@andrewtheguy/rxing-wasm": ["@andrewtheguy/rxing-wasm@https://github.com/andrewtheguy/rxing-reader/releases/download/v0.0.12/andrewtheguy-rxing-wasm-0.0.12.tgz", {}, "sha512-J0JV1NixyxPkOuXeMSidfP0lhc/PBDb2y/qsHDiD6eAkr9sjIW3zz8b9u3pMZhuADV9/mc6DmbNrkG0jXTcPZQ=="],
+    "@andrewtheguy/rxing-wasm": ["@andrewtheguy/rxing-wasm@https://github.com/andrewtheguy/rxing-reader/releases/download/v0.0.15/andrewtheguy-rxing-wasm-0.0.15.tgz", {}, "sha512-vYHhfxvZBcepcSf53EiwhzBCA72cor23oNodbwfGCBlJt5X0o+YuTSHgef7Y4LOh+/Ktckf/qE+D7g/aHuQzIQ=="],
 
     "@apideck/better-ajv-errors": ["@apideck/better-ajv-errors@0.3.7", "", { "dependencies": { "jsonpointer": "^5.0.1", "leven": "^3.1.0" }, "peerDependencies": { "ajv": ">=8" } }, "sha512-TajUJwGWbDwkCx/CZi7tRE8PVB7simCvKJfHUsSdvps+aTM/PDPP4gkLmKnc+x3CE//y9i/nj74GqdL/hwk7Iw=="],
 
