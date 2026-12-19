@@ -153,6 +153,12 @@ const GenerateQR = ({
   const handlePaste = async () => {
     try {
       const pasted = await navigator.clipboard.readText();
+      // Empty when the clipboard holds no text, such as a copied image; keep
+      // what is already typed.
+      if (pasted === '') {
+        setQrError('The clipboard has no text to paste.');
+        return;
+      }
       setQrError(null);
       setTextInput(pasted);
     } catch (error) {

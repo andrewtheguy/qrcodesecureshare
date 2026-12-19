@@ -131,13 +131,23 @@ function App() {
             <Route
               path="camera"
               element={
-                <Scan mode="camera" onGenerateQR={handleGenerateFromScan} />
+                // Keyed by mode so the camera and upload pages never share
+                // state: leaving the camera page stops the camera.
+                <Scan
+                  key="camera"
+                  mode="camera"
+                  onGenerateQR={handleGenerateFromScan}
+                />
               }
             />
             <Route
               path="upload"
               element={
-                <Scan mode="file" onGenerateQR={handleGenerateFromScan} />
+                <Scan
+                  key="file"
+                  mode="file"
+                  onGenerateQR={handleGenerateFromScan}
+                />
               }
             />
           </Route>
@@ -176,6 +186,13 @@ function App() {
                 key={tab.path}
                 to={tab.path}
                 aria-current={active ? 'page' : undefined}
+                // The bar is reachable from anywhere on a page, so start the
+                // next one at its top. The scroll waits a frame, until the
+                // link has pushed the new history entry: scrolling first
+                // would overwrite the position Back returns to on this page.
+                onClick={() =>
+                  requestAnimationFrame(() => window.scrollTo(0, 0))
+                }
                 className={cn(
                   'flex flex-col items-center justify-center gap-0.5 text-xs transition-colors',
                   active

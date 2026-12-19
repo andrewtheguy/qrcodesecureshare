@@ -84,17 +84,16 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const autoStartCheckedRef = useRef(false);
 
   // Opening the camera page goes straight to scanning when camera access was
-  // already granted. Otherwise the first tap on "start" asks for it.
+  // already granted. Otherwise the first tap on "start" asks for it. The
+  // routes key this component by mode, so this runs on each entry to the
+  // camera page and `mode` never changes under it.
   useEffect(() => {
-    if (mode !== 'camera' || autoStartCheckedRef.current) return;
+    if (mode !== 'camera') return;
     let cancelled = false;
     void hasCameraPermission().then((granted) => {
-      if (cancelled) return;
-      autoStartCheckedRef.current = true;
-      if (granted) setScanning(true);
+      if (!cancelled && granted) setScanning(true);
     });
     return () => {
       cancelled = true;
