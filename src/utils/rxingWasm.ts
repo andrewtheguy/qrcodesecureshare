@@ -1,4 +1,7 @@
-import initRxingWasm, { read_qr_codes_rgba } from '@andrewtheguy/rxing-wasm';
+import initRxingWasm, {
+  type ReadOptions,
+  read_qr_codes_rgba,
+} from '@andrewtheguy/rxing-wasm';
 import rxingWasmUrl from '@andrewtheguy/rxing-wasm/rxing_wasm_bg.wasm?url';
 
 /**
@@ -6,7 +9,7 @@ import rxingWasmUrl from '@andrewtheguy/rxing-wasm/rxing_wasm_bg.wasm?url';
  * - `'hybrid'` (default) — rxing's adaptive `HybridBinarizer`, equivalent to
  *   zxing-wasm's `"LocalAverage"`. Per-8×8-block thresholds; robust to
  *   uneven illumination (vignetting, glare, gradients) but slower.
- * - `'global'` — rxing's `GlobalHistogramBinarizer`, equivalent to
+ * - `'global_histogram'` — rxing's `GlobalHistogramBinarizer`, equivalent to
  *   zxing-wasm's `"GlobalHistogram"`. Single image-wide threshold; faster
  *   but defeated by uneven lighting. Decodes stylized clean-bg QRs that
  *   confuse Hybrid's local thresholds (e.g. colored finder patterns).
@@ -17,7 +20,7 @@ import rxingWasmUrl from '@andrewtheguy/rxing-wasm/rxing_wasm_bg.wasm?url';
  * `'fixed'` and `'boolcast'` from zxing-wasm are intentionally omitted —
  * rxing-vendored doesn't ship them.
  */
-export type Binarizer = 'hybrid' | 'global';
+export type Binarizer = NonNullable<ReadOptions['binarizer']>;
 
 export interface RxingReaderOptions {
   /**
@@ -48,7 +51,7 @@ export interface RxingReaderOptions {
 
 // Hardcoded to 1: every consumer in this app reads only `results[0]`, so the
 // underlying multi-decode loop short-circuits on the first valid detection.
-const MAX_NUMBER_OF_SYMBOLS = 1;
+const MAX_SYMBOLS = 1;
 
 let wasmInitialized = false;
 let wasmInitPromise: Promise<void> | null = null;
@@ -69,11 +72,6 @@ export async function ensureRxingWasmInit(): Promise<void> {
   await wasmInitPromise;
 }
 
-function toUint8Array(data: Uint8Array | Uint8ClampedArray): Uint8Array {
-  if (data instanceof Uint8Array) return data;
-  return new Uint8Array(data.buffer, data.byteOffset, data.byteLength);
-}
-
 export async function readQrCodesFromRgba(
   rgba: Uint8Array | Uint8ClampedArray,
   width: number,
@@ -89,20 +87,13 @@ export async function readQrCodesFromRgba(
     binarizerFallback = false,
   } = options;
 
-  // `read_qr_codes_rgba` returns a JS Array of Uint8Array (one entry per
-  // detected symbol). wasm-bindgen types it as `Array<any>`; narrow it here.
-  const results = read_qr_codes_rgba(
-    toUint8Array(rgba),
-    width,
-    height,
-    tryHarder,
-    tryInvert,
-    binarizer === 'hybrid',
-    binarizerFallback,
-    MAX_NUMBER_OF_SYMBOLS,
-  ) as Uint8Array[];
-
-  return results;
+  return read_qr_codes_rgba(rgba, width, height, {
+    try_harder: tryHarder,
+    try_invert: tryInvert,
+    binarizer,
+    binarizer_fallback: binarizerFallback,
+    max_symbols: MAX_SYMBOLS,
+  });
 }
 
 export function readQrCodesFromImageData(
