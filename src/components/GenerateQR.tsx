@@ -1,22 +1,9 @@
-import {
-  forwardRef,
-  useCallback,
-  useEffect,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useState,
-} from 'react';
+import { ClipboardPaste } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { TextFountainSender } from '@/components/fountain_qr/TextFountainSender';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
-import {
-  Card,
-  CardContent,
-  CardDescription,
-  CardHeader,
-  CardTitle,
-} from '@/components/ui/card';
+import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { Textarea } from '@/components/ui/textarea';
 import {
   SVG_QR_DISPLAY_SIZE,
@@ -29,28 +16,24 @@ import {
 } from '@/utils/fastQrWasm';
 import { renderQrModulesToCanvas } from '@/utils/qrCanvasRenderer';
 
-export interface GenerateQRRef {
-  setTextFromScan: (text: string) => void;
+interface GenerateQRProps {
+  /** The text to encode. The parent owns it so it outlives this page. */
+  text: string;
+  onTextChange: (text: string) => void;
 }
 
 const STREAM_PREVIEW_MAX_CHARS = 280;
 
-const GenerateQR = forwardRef<GenerateQRRef>((_props, ref) => {
-  const [textInput, setTextInput] = useState('');
+const GenerateQR = ({
+  text: textInput,
+  onTextChange: setTextInput,
+}: GenerateQRProps) => {
   const [textQrGenerated, setTextQrGenerated] = useState(false);
   const [hasQrFrame, setHasQrFrame] = useState(false);
   const [qrError, setQrError] = useState<string | null>(null);
   const [isOverLimit, setIsOverLimit] = useState(false);
   const [isFountainModeActive, setIsFountainModeActive] = useState(false);
   const qrCanvasRef = useRef<HTMLCanvasElement>(null);
-
-  useImperativeHandle(ref, () => ({
-    setTextFromScan: (text: string) => {
-      setIsFountainModeActive(false);
-      setTextInput(text);
-      void generateTextQR(text);
-    },
-  }));
 
   const getUtf8Bytes = useCallback(
     (value: string) => new TextEncoder().encode(value.trim()),
@@ -167,6 +150,19 @@ const GenerateQR = forwardRef<GenerateQRRef>((_props, ref) => {
     [trimmedTextInput],
   );
 
+  const handlePaste = async () => {
+    try {
+      const pasted = await navigator.clipboard.readText();
+      setQrError(null);
+      setTextInput(pasted);
+    } catch (error) {
+      console.error('Clipboard read failed:', error);
+      setQrError(
+        'Could not read the clipboard. Paste into the text box instead.',
+      );
+    }
+  };
+
   const handleDownloadSvg = async () => {
     const trimmed = textInput.trim();
     if (!trimmed) return;
@@ -188,34 +184,14 @@ const GenerateQR = forwardRef<GenerateQRRef>((_props, ref) => {
 
   return (
     <div className="space-y-6">
-      <Card>
+      <Card className="gap-3">
         <CardHeader className="text-center">
           <CardTitle>Generate QR Code</CardTitle>
-          <CardDescription>Turn text into a scannable QR code.</CardDescription>
         </CardHeader>
         <CardContent className="space-y-4 px-2">
           <div className="space-y-2">
-            <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-2 text-sm text-muted-foreground">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span>Enter your text:</span>
-                <Button
-                  size="sm"
-                  onClick={() => setTextInput('')}
-                  className="h-6 px-2 text-xs"
-                  disabled={isFountainModeActive}
-                >
-                  Clear
-                </Button>
-                <Button
-                  size="sm"
-                  onClick={() => setTextInput(window.location.origin)}
-                  className="h-6 px-2 text-xs"
-                  variant="outline"
-                  disabled={isFountainModeActive}
-                >
-                  QR for This Site
-                </Button>
-              </div>
+            <div className="flex items-center justify-between gap-2 text-sm text-muted-foreground">
+              <label htmlFor="generate-qr-text">Enter your text:</label>
               <span
                 className={
                   textInput.length > TEXT_FOUNTAIN_TRIGGER_CHAR_COUNT
@@ -227,12 +203,41 @@ const GenerateQR = forwardRef<GenerateQRRef>((_props, ref) => {
               </span>
             </div>
             {!isFountainModeActive && (
-              <Textarea
-                value={textInput}
-                onChange={(e) => setTextInput(e.target.value)}
-                placeholder="Type your text here..."
-                className="min-h-[100px]"
-              />
+              <>
+                <Textarea
+                  id="generate-qr-text"
+                  value={textInput}
+                  onChange={(e) => setTextInput(e.target.value)}
+                  placeholder="Type or paste your text here..."
+                  // Capped so the QR and the buttons below stay within reach
+                  // when the text is long.
+                  className="min-h-[100px] max-h-[40vh] overflow-y-auto"
+                />
+                <div className="flex items-center gap-2 flex-wrap">
+                  {typeof navigator.clipboard?.readText === 'function' && (
+                    <Button size="sm" onClick={handlePaste}>
+                      <ClipboardPaste aria-hidden="true" />
+                      Paste
+                    </Button>
+                  )}
+                  <Button
+                    size="sm"
+                    onClick={() => setTextInput(window.location.origin)}
+                    variant="outline"
+                  >
+                    QR for This Site
+                  </Button>
+                  <Button
+                    size="sm"
+                    onClick={() => setTextInput('')}
+                    variant="outline"
+                    className="ml-auto"
+                    disabled={textInput.length === 0}
+                  >
+                    Clear
+                  </Button>
+                </div>
+              </>
             )}
             {isFountainModeActive && (
               <div className="space-y-2">
@@ -330,8 +335,6 @@ const GenerateQR = forwardRef<GenerateQRRef>((_props, ref) => {
       )}
     </div>
   );
-});
-
-GenerateQR.displayName = 'GenerateQR';
+};
 
 export default GenerateQR;
