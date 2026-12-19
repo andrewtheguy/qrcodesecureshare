@@ -38,6 +38,25 @@
   system-wide `cargo install`ed binary. It is in `trustedDependencies` so that
   `bun install` runs the postinstall that downloads its binary.
 
+## Fountain stream QR size
+
+- Never make the animated fountain stream QR smaller on mobile. This is the QR
+  that `TextFountainSender` (long text on the Generate page) and
+  `FountainQRDataDisplay` (file transfer) draw with `renderQrModulesToCanvas`.
+  A chunk is a version-23 QR, 111 modules with the margin, drawn at 3 CSS
+  pixels per module: 333 pixels wide, close to the full width of a phone
+  screen and wider than the card and frame around it. That is intended, not a
+  layout bug to tidy up.
+- `renderQrModulesToCanvas` keeps it that size by setting the canvas's inline
+  `max-width` to the drawn size, which overrides the `max-w-full` class. Do not
+  make the QR fit its card or frame: no smaller `size`, no dropping or
+  overriding that inline `max-width`, no `overflow: hidden` or other clipping
+  on a wrapper. Scaled to fit the card on a 375-pixel phone, each module would
+  get about 2.3 pixels, not a whole number, and cameras read it less reliably.
+- The only exception is a change that brings an efficient way to show the QR in
+  a small width on mobile. Without one, a layout change on these pages must
+  leave the stream QR as wide as it is now, and whole on screen.
+
 ## Git
 
 - Never squash-merge a pull request. Merge it with a merge commit
