@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { House, type LucideIcon, QrCode, ScanLine, Send } from 'lucide-react';
+import { useState } from 'react';
 import {
   Link,
   Navigate,
@@ -8,10 +9,10 @@ import {
   useLocation,
   useNavigate,
 } from 'react-router-dom';
-import { Button } from '@/components/ui/button';
-import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
+import { useTextEntryActive } from '@/hooks/useTextEntryActive';
+import { cn } from '@/lib/utils';
 import Footer from './components/Footer';
-import GenerateQR, { type GenerateQRRef } from './components/GenerateQR';
+import GenerateQR from './components/GenerateQR';
 import HomePage from './components/HomePage';
 import Logo from './components/Logo';
 import NotFound from './components/NotFound';
@@ -19,125 +20,75 @@ import OfflineTransfer from './components/OfflineTransfer';
 import Scan from './components/Scan';
 import './App.css';
 
-const TABS = [
-  { path: '/', label: 'Home', icon: '🏠' },
-  { path: '/generate', label: 'Generate QR Code', icon: '🔲' },
-  { path: '/scan', label: 'Scan QR', icon: '📸' },
-  { path: '/transfer', label: 'Send File', icon: '📤' },
-] as const;
+interface Tab {
+  path: string;
+  /** Label in the desktop navbar. */
+  label: string;
+  /** Label under the icon in the mobile tab bar, where four tabs share the width. */
+  shortLabel: string;
+  icon: LucideIcon;
+  isActive: (pathname: string) => boolean;
+}
+
+const TABS: Tab[] = [
+  {
+    path: '/',
+    label: 'Home',
+    shortLabel: 'Home',
+    icon: House,
+    isActive: (pathname) => pathname === '/',
+  },
+  {
+    path: '/generate',
+    label: 'Generate QR',
+    shortLabel: 'Generate',
+    icon: QrCode,
+    isActive: (pathname) => pathname === '/generate',
+  },
+  {
+    path: '/scan',
+    label: 'Scan QR',
+    shortLabel: 'Scan',
+    icon: ScanLine,
+    isActive: (pathname) => pathname.startsWith('/scan'),
+  },
+  {
+    path: '/transfer',
+    label: 'Send File',
+    shortLabel: 'Send File',
+    icon: Send,
+    isActive: (pathname) =>
+      pathname === '/transfer' || pathname.startsWith('/offline'),
+  },
+];
 
 function App() {
-  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const location = useLocation();
+  const { pathname } = useLocation();
+  const navigate = useNavigate();
+  const textEntryActive = useTextEntryActive();
+  // The Generate page's text lives here so it survives a trip to another tab,
+  // and so Scan can hand a result over. It is held in memory only.
+  const [generateText, setGenerateText] = useState('');
 
-  const activeTabInfo = useMemo(() => {
-    return (
-      TABS.find((tab) => {
-        if (tab.path === '/') {
-          return location.pathname === '/';
-        }
-        if (tab.path === '/generate') {
-          return location.pathname === '/generate';
-        }
-        if (tab.path === '/scan') {
-          return location.pathname.startsWith('/scan');
-        }
-        if (tab.path === '/transfer') {
-          return (
-            location.pathname === '/transfer' ||
-            location.pathname.startsWith('/offline')
-          );
-        }
-        return false;
-      }) || TABS[0]
-    );
-  }, [location.pathname]);
+  const handleGenerateFromScan = (text: string) => {
+    setGenerateText(text);
+    navigate('/generate');
+  };
 
   return (
-    <div className="flex min-h-screen flex-col">
+    // The bottom padding keeps the page clear of the fixed mobile tab bar.
+    <div className="flex min-h-screen flex-col pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0">
       {/* Navbar */}
       <nav className="border-b border-white/10 bg-transparent">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="flex items-center justify-between h-16">
+        <div className="max-w-7xl mx-auto px-2 sm:px-6 lg:px-8">
+          <div className="flex items-center justify-between h-12 md:h-16">
             {/* Logo/Brand */}
             <Link to="/" className="flex items-center gap-3">
-              <Logo />
-              <h1 className="hidden md:block text-lg sm:text-xl font-bold text-foreground">
+              <Logo className="h-8 w-8 md:h-12 md:w-12" />
+              <h1 className="text-lg sm:text-xl font-bold text-foreground">
                 QR Secure Share
               </h1>
             </Link>
-
-            {/* Mobile: Current Selection */}
-            <div className="flex items-center gap-2 md:hidden">
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary text-primary-foreground">
-                <span className="text-lg">{activeTabInfo.icon}</span>
-                <span className="text-sm font-semibold">
-                  {activeTabInfo.label}
-                </span>
-              </div>
-            </div>
-
-            {/* Mobile: Hamburger Menu */}
-            <div className="md:hidden">
-              <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-                <SheetTrigger asChild>
-                  <Button variant="ghost" size="icon">
-                    <svg
-                      className="h-6 w-6"
-                      fill="none"
-                      viewBox="0 0 24 24"
-                      stroke="currentColor"
-                      role="img"
-                      aria-label="Open menu"
-                    >
-                      <title>Open menu</title>
-                      <path
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                        strokeWidth={2}
-                        d="M4 6h16M4 12h16M4 18h16"
-                      />
-                    </svg>
-                  </Button>
-                </SheetTrigger>
-                <SheetContent side="right" className="w-72">
-                  <div className="flex flex-col gap-2 mt-8">
-                    {TABS.map((tab) => (
-                      <NavLink
-                        key={tab.path}
-                        to={tab.path}
-                        onClick={() => setMobileMenuOpen(false)}
-                        className={() => {
-                          // For nested routes, also match nested paths
-                          let active = false;
-                          if (tab.path === '/') {
-                            active = location.pathname === '/';
-                          } else if (tab.path === '/generate') {
-                            active = location.pathname === '/generate';
-                          } else if (tab.path === '/scan') {
-                            active = location.pathname.startsWith('/scan');
-                          } else if (tab.path === '/transfer') {
-                            active =
-                              location.pathname === '/transfer' ||
-                              location.pathname.startsWith('/offline');
-                          }
-                          return `px-4 py-3 rounded-md text-left font-medium transition-colors ${
-                            active
-                              ? 'bg-primary text-primary-foreground'
-                              : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-                          }`;
-                        }}
-                      >
-                        <span className="flex items-center gap-3">
-                          <span className="text-xl">{tab.icon}</span>
-                          <span>{tab.label}</span>
-                        </span>
-                      </NavLink>
-                    ))}
-                  </div>
-                </SheetContent>
-              </Sheet>
-            </div>
 
             {/* Desktop Navigation Links */}
             <div className="hidden md:flex space-x-1">
@@ -145,31 +96,15 @@ function App() {
                 <NavLink
                   key={tab.path}
                   to={tab.path}
-                  className={() => {
-                    // For nested routes, also match nested paths
-                    let active = false;
-                    if (tab.path === '/') {
-                      active = location.pathname === '/';
-                    } else if (tab.path === '/generate') {
-                      active = location.pathname === '/generate';
-                    } else if (tab.path === '/scan') {
-                      active = location.pathname.startsWith('/scan');
-                    } else if (tab.path === '/transfer') {
-                      active =
-                        location.pathname === '/transfer' ||
-                        location.pathname.startsWith('/offline');
-                    }
-                    return `px-4 py-2 rounded-md text-sm font-medium transition-colors ${
-                      active
-                        ? 'bg-primary text-primary-foreground'
-                        : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground'
-                    }`;
-                  }}
+                  className={cn(
+                    'flex items-center gap-2 px-4 py-2 rounded-md text-sm font-medium transition-colors',
+                    tab.isActive(pathname)
+                      ? 'bg-primary text-primary-foreground'
+                      : 'text-muted-foreground hover:bg-accent hover:text-accent-foreground',
+                  )}
                 >
-                  <span className="flex items-center gap-2">
-                    <span className="text-lg">{tab.icon}</span>
-                    <span>{tab.label}</span>
-                  </span>
+                  <tab.icon className="size-4" aria-hidden="true" />
+                  <span>{tab.label}</span>
                 </NavLink>
               ))}
             </div>
@@ -178,10 +113,15 @@ function App() {
       </nav>
 
       {/* Main Content */}
-      <main className="w-full max-w-4xl mx-auto px-2 py-4 flex-1">
+      <main className="w-full max-w-4xl mx-auto px-2 py-2 sm:py-4 flex-1">
         <Routes>
           <Route path="/" element={<HomePage />} />
-          <Route path="/generate" element={<GenerateQRWithState />} />
+          <Route
+            path="/generate"
+            element={
+              <GenerateQR text={generateText} onTextChange={setGenerateText} />
+            }
+          />
           <Route
             path="/transfer"
             element={<OfflineTransfer defaultMode="select" />}
@@ -190,11 +130,25 @@ function App() {
             <Route index element={<Navigate to="/scan/camera" replace />} />
             <Route
               path="camera"
-              element={<ScanWithNavigation defaultMode="camera" />}
+              element={
+                // Keyed by mode so the camera and upload pages never share
+                // state: leaving the camera page stops the camera.
+                <Scan
+                  key="camera"
+                  mode="camera"
+                  onGenerateQR={handleGenerateFromScan}
+                />
+              }
             />
             <Route
               path="upload"
-              element={<ScanWithNavigation defaultMode="file" />}
+              element={
+                <Scan
+                  key="file"
+                  mode="file"
+                  onGenerateQR={handleGenerateFromScan}
+                />
+              }
             />
           </Route>
           <Route path="/offline">
@@ -213,42 +167,55 @@ function App() {
 
       {/* Footer */}
       <Footer />
+
+      {/* Mobile tab bar: every section is one tap away, within thumb reach.
+          It steps aside while a text field is in use: the keyboard leaves
+          little room, and iOS Safari draws a fixed bar over the page then. */}
+      <nav
+        aria-label="Sections"
+        className={cn(
+          'fixed inset-x-0 bottom-0 z-40 border-t bg-background/95 backdrop-blur pb-[env(safe-area-inset-bottom)] md:hidden',
+          textEntryActive && 'hidden',
+        )}
+      >
+        <div className="mx-auto grid h-14 max-w-md grid-cols-4">
+          {TABS.map((tab) => {
+            const active = tab.isActive(pathname);
+            return (
+              <NavLink
+                key={tab.path}
+                to={tab.path}
+                aria-current={active ? 'page' : undefined}
+                // The bar is reachable from anywhere on a page, so start the
+                // next one at its top. The scroll waits a frame, until the
+                // link has pushed the new history entry: scrolling first
+                // would overwrite the position Back returns to on this page.
+                onClick={() =>
+                  requestAnimationFrame(() => window.scrollTo(0, 0))
+                }
+                className={cn(
+                  'flex flex-col items-center justify-center gap-0.5 text-xs transition-colors',
+                  active
+                    ? 'font-semibold text-foreground'
+                    : 'font-medium text-muted-foreground active:text-foreground',
+                )}
+              >
+                <span
+                  className={cn(
+                    'flex h-7 w-14 items-center justify-center rounded-full transition-colors',
+                    active && 'bg-primary text-primary-foreground',
+                  )}
+                >
+                  <tab.icon className="size-5" aria-hidden="true" />
+                </span>
+                <span>{tab.shortLabel}</span>
+              </NavLink>
+            );
+          })}
+        </div>
+      </nav>
     </div>
   );
-}
-
-// Wrapper component for GenerateQR that handles location state
-function GenerateQRWithState() {
-  const location = useLocation();
-  const generateQrRef = useRef<GenerateQRRef>(null);
-
-  // Handle text passed from Scan component via navigation state
-  useEffect(() => {
-    const state = location.state as { text?: string } | null;
-    if (state?.text && generateQrRef.current) {
-      const text = state.text;
-      setTimeout(() => {
-        generateQrRef.current?.setTextFromScan(text);
-      }, 100);
-    }
-  }, [location.state]);
-
-  return <GenerateQR ref={generateQrRef} />;
-}
-
-// Wrapper component for Scan that handles navigation to Generate
-function ScanWithNavigation({
-  defaultMode,
-}: {
-  defaultMode?: 'camera' | 'file';
-}) {
-  const navigate = useNavigate();
-
-  const handleGenerateQR = (text: string) => {
-    navigate('/generate', { state: { text } });
-  };
-
-  return <Scan onGenerateQR={handleGenerateQR} defaultMode={defaultMode} />;
 }
 
 export default App;

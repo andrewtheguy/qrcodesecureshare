@@ -1,5 +1,6 @@
+import { SwitchCamera } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { NavLink, useLocation, useNavigate } from 'react-router-dom';
+import { NavLink, useNavigate } from 'react-router-dom';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import {
@@ -39,7 +40,23 @@ type OfflineMetadata = FountainMetadata;
 
 interface ScanProps {
   onGenerateQR?: (text: string) => void;
-  defaultMode?: 'camera' | 'file';
+  /** Set by the route: `/scan/camera` or `/scan/upload`. */
+  mode: 'camera' | 'file';
+}
+
+/**
+ * Whether this site already has camera access, so starting the camera shows no
+ * permission prompt. False where the browser cannot say (Firefox).
+ */
+async function hasCameraPermission(): Promise<boolean> {
+  try {
+    const status = await navigator.permissions.query({
+      name: 'camera' as PermissionName,
+    });
+    return status.state === 'granted';
+  } catch {
+    return false;
+  }
 }
 
 type QRCodeType = 'offline-metadata' | 'text';
@@ -49,8 +66,7 @@ interface ParsedQRData {
   offlineMetadata?: OfflineMetadata;
 }
 
-const Scan = ({ onGenerateQR, defaultMode = 'camera' }: ScanProps) => {
-  const location = useLocation();
+const Scan = ({ onGenerateQR, mode }: ScanProps) => {
   const navigate = useNavigate();
   const [scannedText, setScannedText] = useState<string | null>(null);
   const [parsedQRData, setParsedQRData] = useState<ParsedQRData | null>(null);
@@ -58,7 +74,6 @@ const Scan = ({ onGenerateQR, defaultMode = 'camera' }: ScanProps) => {
   const [textFountainInitialFrame, setTextFountainInitialFrame] =
     useState<Uint8Array | null>(null);
   const [scanning, setScanning] = useState(false);
-  const [uploadMode, setUploadMode] = useState<'camera' | 'file'>(defaultMode);
   const [copiedFeedback, setCopiedFeedback] = useState<string | null>(null);
   // Simplified camera handling: only track facing mode categories (environment/back vs user/front)
   const [facingMode, setFacingMode] = useState<'environment' | 'user'>(() =>
@@ -67,16 +82,23 @@ const Scan = ({ onGenerateQR, defaultMode = 'camera' }: ScanProps) => {
       : 'user',
   );
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Sync uploadMode with route changes
+  // Opening the camera page goes straight to scanning when camera access was
+  // already granted. Otherwise the first tap on "start" asks for it. The
+  // routes key this component by mode, so this runs on each entry to the
+  // camera page and `mode` never changes under it.
   useEffect(() => {
-    if (location.pathname === '/scan/camera') {
-      setUploadMode('camera');
-    } else if (location.pathname === '/scan/upload') {
-      setUploadMode('file');
-    }
-  }, [location.pathname]);
+    if (mode !== 'camera') return;
+    let cancelled = false;
+    void hasCameraPermission().then((granted) => {
+      if (!cancelled && granted) setScanning(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [mode]);
 
   // Handle QR scan results (multiple QR codes from a single scan)
   const handleQRScan = useCallback((qrCodes: Uint8Array[]) => {
@@ -215,35 +237,44 @@ const Scan = ({ onGenerateQR, defaultMode = 'camera' }: ScanProps) => {
     // The hook will automatically restart the camera with the new facingMode
   };
 
+  // From a result back to scanning: the camera page reopens the camera at
+  // once, the upload page goes back to its file picker.
+  const scanAnother = () => {
+    setScannedText(null);
+    setParsedQRData(null);
+    if (mode === 'camera') {
+      startScanning();
+    }
+  };
+
   const handleFileUpload = async (
     event: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = event.target.files?.[0];
     if (!file) return;
 
+    setUploadError(null);
     try {
       console.log('Processing uploaded image for QR code...');
 
       const results = await decodeQRFromImage(file);
 
       if (results.length === 0) {
-        alert(
-          'No QR code found in the uploaded image. Please try a different image.',
+        setUploadError(
+          'No QR code found in that image. Try a sharper or closer picture.',
         );
-        return;
+      } else {
+        console.log('QR codes detected from uploaded image:', results);
+        handleQRScan(results);
       }
-
-      console.log('QR codes detected from uploaded image:', results);
-
-      handleQRScan(results);
     } catch (error) {
       console.error('Failed to scan QR code from image:', error);
-      alert(
-        'No QR code found in the uploaded image. Please try a different image.',
+      setUploadError(
+        'No QR code found in that image. Try a sharper or closer picture.',
       );
     }
 
-    // Clear the file input
+    // Clear the file input so the same file can be picked again
     if (fileInputRef.current) {
       fileInputRef.current.value = '';
     }
@@ -259,7 +290,7 @@ const Scan = ({ onGenerateQR, defaultMode = 'camera' }: ScanProps) => {
   return (
     <div className="space-y-6">
       {copiedFeedback && (
-        <div className="fixed top-4 left-2/3 -translate-x-1/2 bg-green-600 text-white px-4 py-2 rounded-md shadow-lg z-50 animate-in fade-in slide-in-from-top-2">
+        <div className="fixed top-4 left-1/2 -translate-x-1/2 bg-green-600 text-white px-4 py-2 rounded-md shadow-lg z-50 animate-in fade-in slide-in-from-top-2">
           ✓ {copiedFeedback}
         </div>
       )}
@@ -274,19 +305,18 @@ const Scan = ({ onGenerateQR, defaultMode = 'camera' }: ScanProps) => {
             setParsedQRData(null);
             setScanning(false);
             setCameraError(null);
-            setUploadMode('camera');
           }}
         />
       )}
 
       {!textFountainModeActive && !scanning && !scannedText && (
         <Card>
-          <CardContent className="p-8 text-center">
-            <div className="space-y-6">
-              <div className="text-6xl">📷</div>
+          <CardContent className="p-4 sm:p-8 text-center">
+            <div className="space-y-4 sm:space-y-6">
+              <div className="hidden sm:block text-6xl">📷</div>
               <div className="space-y-2">
                 <h2 className="text-2xl font-bold">Scan QR Code</h2>
-                <p className="text-muted-foreground max-w-md mx-auto">
+                <p className="text-sm sm:text-base text-muted-foreground max-w-md mx-auto">
                   Scan any QR code to view its content. Supports offline
                   transfer metadata, plain text, and streamlined long-text
                   fountain streams.
@@ -317,7 +347,7 @@ const Scan = ({ onGenerateQR, defaultMode = 'camera' }: ScanProps) => {
                 </NavLink>
               </div>
 
-              {uploadMode === 'camera' ? (
+              {mode === 'camera' ? (
                 <div className="space-y-4">
                   {cameraError && (
                     <Alert variant="destructive" className="text-left">
@@ -341,8 +371,8 @@ const Scan = ({ onGenerateQR, defaultMode = 'camera' }: ScanProps) => {
                   >
                     <div className="space-y-2">
                       <div className="text-4xl">📷</div>
-                      <div className="text-sm text-gray-600">
-                        Click to start camera scanning
+                      <div className="text-sm font-medium text-gray-700">
+                        Tap to start the camera
                       </div>
                       <div className="text-xs text-gray-500">
                         Point camera at QR code to scan
@@ -352,12 +382,17 @@ const Scan = ({ onGenerateQR, defaultMode = 'camera' }: ScanProps) => {
                 </div>
               ) : (
                 <div className="space-y-4">
+                  {uploadError && (
+                    <Alert variant="destructive" className="text-left">
+                      <AlertDescription>{uploadError}</AlertDescription>
+                    </Alert>
+                  )}
                   <label htmlFor="qr-image-upload" className="cursor-pointer">
                     <div className="border-2 border-dashed border-gray-300 rounded-lg p-8 hover:border-gray-400 transition-colors">
                       <div className="space-y-2">
                         <div className="text-4xl">🖼️</div>
-                        <div className="text-sm text-gray-600">
-                          Click to upload an image containing a QR code
+                        <div className="text-sm font-medium text-gray-700">
+                          Tap to choose an image containing a QR code
                         </div>
                         <div className="text-xs text-gray-500">
                           Supports JPG, PNG, GIF, WebP
@@ -382,7 +417,7 @@ const Scan = ({ onGenerateQR, defaultMode = 'camera' }: ScanProps) => {
 
       {!textFountainModeActive && scanning && (
         <Card>
-          <CardContent className="p-8 text-center">
+          <CardContent className="p-2 sm:p-8 text-center">
             <div className="space-y-4">
               <video
                 ref={videoRef}
@@ -392,33 +427,29 @@ const Scan = ({ onGenerateQR, defaultMode = 'camera' }: ScanProps) => {
                 autoPlay
               />
               <canvas ref={canvasRef} className="hidden" />
-              <div className="flex flex-col gap-2 items-center">
+              <p className="text-sm text-muted-foreground">
+                Point the camera at a QR code
+              </p>
+              {cameraError && (
+                <p className="text-xs text-red-600">{cameraError}</p>
+              )}
+              <div className="flex items-center justify-center gap-3 flex-wrap pb-2 sm:pb-0">
                 {availableCameras.length > 1 && (
-                  <div className="flex items-center gap-3 flex-wrap justify-center">
-                    <span className="text-xs font-medium text-muted-foreground">
-                      Mode:
-                    </span>
-                    <code className="text-xs bg-muted px-2 py-1 rounded">
-                      {facingMode}
-                    </code>
-                    <Button
-                      type="button"
-                      size="sm"
-                      variant="outline"
-                      className="h-8 text-xs"
-                      onClick={toggleFacingMode}
-                    >
-                      🔄 Flip
-                    </Button>
-                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    onClick={toggleFacingMode}
+                  >
+                    <SwitchCamera aria-hidden="true" />
+                    {facingMode === 'environment'
+                      ? 'Use Front Camera'
+                      : 'Use Back Camera'}
+                  </Button>
                 )}
-                {cameraError && (
-                  <p className="text-xs text-red-600">{cameraError}</p>
-                )}
+                <Button variant="outline" onClick={stopScanning}>
+                  Stop Scanning
+                </Button>
               </div>
-              <Button variant="outline" onClick={stopScanning}>
-                Stop Scanning
-              </Button>
             </div>
           </CardContent>
         </Card>
@@ -485,15 +516,7 @@ const Scan = ({ onGenerateQR, defaultMode = 'camera' }: ScanProps) => {
                 >
                   📋 Copy Text
                 </Button>
-                <Button
-                  onClick={() => {
-                    setScannedText(null);
-                    setParsedQRData(null);
-                    setUploadMode('camera');
-                  }}
-                >
-                  📷 Scan Another QR
-                </Button>
+                <Button onClick={scanAnother}>📷 Scan Another QR</Button>
               </div>
               {onGenerateQR && parsedQRData?.type === 'text' && (
                 <div className="flex justify-center">
