@@ -77,7 +77,9 @@ const OFFLINE_METADATA_FIELD_TYPES = {
 
 /**
  * Checks the fields' types, so a malformed code shows as plain text instead
- * of breaking the render of every result beside it.
+ * of breaking the render of every result beside it. The protocol's values
+ * (version, checksum algorithm, the multipart fields) are left to the receive
+ * page, `parseLocationMetadata` in `OfflineQRReceiver.tsx`.
  */
 function isOfflineMetadata(value: unknown): value is OfflineMetadata {
   if (typeof value !== 'object' || value === null) return false;
