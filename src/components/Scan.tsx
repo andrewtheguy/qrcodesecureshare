@@ -44,21 +44,6 @@ interface ScanProps {
   mode: 'camera' | 'file';
 }
 
-/**
- * Whether this site already has camera access, so starting the camera shows no
- * permission prompt. False where the browser cannot say (Firefox).
- */
-async function hasCameraPermission(): Promise<boolean> {
-  try {
-    const status = await navigator.permissions.query({
-      name: 'camera' as PermissionName,
-    });
-    return status.state === 'granted';
-  } catch {
-    return false;
-  }
-}
-
 type QRCodeType = 'offline-metadata' | 'text';
 
 interface ParsedQRData {
@@ -84,21 +69,6 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
   const [cameraError, setCameraError] = useState<string | null>(null);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
-
-  // Opening the camera page goes straight to scanning when camera access was
-  // already granted. Otherwise the first tap on "start" asks for it. The
-  // routes key this component by mode, so this runs on each entry to the
-  // camera page and `mode` never changes under it.
-  useEffect(() => {
-    if (mode !== 'camera') return;
-    let cancelled = false;
-    void hasCameraPermission().then((granted) => {
-      if (!cancelled && granted) setScanning(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [mode]);
 
   // Handle QR scan results (multiple QR codes from a single scan)
   const handleQRScan = useCallback((qrCodes: Uint8Array[]) => {
