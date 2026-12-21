@@ -205,7 +205,7 @@ export function FountainQRDataScanner({
     // every camera frame on one core.
     workerCount: 2,
     preferLowRes: true, // Use lower resolution on mobile for better performance and battery life
-    readerOptions: { tryHarder: false, binarizer: 'global' },
+    readerOptions: { tryHarder: false, binarizer: 'global_histogram' },
   });
 
   // Stop scanning when receiverMode changes away from 'data-scanning' or when success becomes true
