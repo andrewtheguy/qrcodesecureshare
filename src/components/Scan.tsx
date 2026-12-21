@@ -12,34 +12,16 @@ import {
 } from '@/components/ui/card';
 import { useRxingQRScanner } from '@/hooks/useRxingQRScanner';
 import {
+  type OfflineMetadata,
+  parseOfflineMetadataText,
+} from '@/utils/offlineMetadata';
+import {
   decodeQRFromImage,
   MAX_QR_CODES_PER_IMAGE,
 } from '@/utils/rxingWorkerUtils';
 import { isTextFountainFrame } from '@/utils/textFountainProtocol';
-import { OFFLINE_METADATA_MAGIC } from '../constants';
 import { TextFountainReceiver } from './fountain_qr/TextFountainReceiver';
 import { OfflineMetadataDetails } from './OfflineMetadataDetails';
-
-interface FountainMetadata {
-  type: 'METADATA';
-  mode: 'fountain';
-  version: 1;
-  sessionId: number;
-  fileName: string;
-  fileType: string;
-  fileSize: number;
-  timestamp: number;
-  totalSourceBlocks: number;
-  blockSize: number;
-  chunkSize: number;
-  checksumAlg: 'crc32';
-  checksum: string;
-  feedbackEnabled: boolean;
-  partBasedMode?: boolean;
-  partSize?: number;
-}
-
-type OfflineMetadata = FountainMetadata;
 
 interface ScanProps {
   onGenerateQR?: (text: string) => void;
@@ -68,57 +50,6 @@ type ScannedCode =
       purpose: 'file-transfer' | 'text-stream';
     };
 
-/** The JSON type of each field every offline metadata QR carries. */
-const OFFLINE_METADATA_FIELD_TYPES = {
-  version: 'number',
-  sessionId: 'number',
-  fileName: 'string',
-  fileType: 'string',
-  fileSize: 'number',
-  timestamp: 'number',
-  totalSourceBlocks: 'number',
-  blockSize: 'number',
-  chunkSize: 'number',
-  checksumAlg: 'string',
-  checksum: 'string',
-  feedbackEnabled: 'boolean',
-} as const;
-
-/**
- * Checks the fields' types, so a malformed code shows as plain text instead
- * of breaking the render of every result beside it. The protocol's values
- * (version, checksum algorithm, the multipart fields) are not checked here,
- * and `parseLocationMetadata` in `OfflineQRReceiver.tsx` does not check them
- * yet either: a crafted metadata QR can still start a broken transfer.
- */
-function isOfflineMetadata(value: unknown): value is OfflineMetadata {
-  if (typeof value !== 'object' || value === null) return false;
-  const record = value as Record<string, unknown>;
-  return (
-    record.type === 'METADATA' &&
-    record.mode === 'fountain' &&
-    Object.entries(OFFLINE_METADATA_FIELD_TYPES).every(
-      ([field, type]) => typeof record[field] === type,
-    )
-  );
-}
-
-function parseOfflineMetadata(text: string): OfflineMetadata | null {
-  if (!text.startsWith(OFFLINE_METADATA_MAGIC)) return null;
-  try {
-    const parsed: unknown = JSON.parse(
-      text.substring(OFFLINE_METADATA_MAGIC.length),
-    );
-    if (isOfflineMetadata(parsed)) {
-      return parsed;
-    }
-    console.error('Invalid offline metadata structure');
-  } catch (error) {
-    console.error('Invalid offline metadata in QR code:', error);
-  }
-  return null;
-}
-
 function parseScannedCode(bytes: Uint8Array, source: ScanSource): ScannedCode {
   const key = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(
     '',
@@ -127,7 +58,7 @@ function parseScannedCode(bytes: Uint8Array, source: ScanSource): ScannedCode {
     return { kind: 'camera-only', key, purpose: 'text-stream' };
   }
   const text = new TextDecoder().decode(bytes);
-  const metadata = parseOfflineMetadata(text);
+  const metadata = parseOfflineMetadataText(text);
   if (!metadata) return { kind: 'text', key, text };
   return source === 'upload'
     ? { kind: 'camera-only', key, purpose: 'file-transfer' }
