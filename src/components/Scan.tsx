@@ -87,8 +87,9 @@ const OFFLINE_METADATA_FIELD_TYPES = {
 /**
  * Checks the fields' types, so a malformed code shows as plain text instead
  * of breaking the render of every result beside it. The protocol's values
- * (version, checksum algorithm, the multipart fields) are left to the receive
- * page, `parseLocationMetadata` in `OfflineQRReceiver.tsx`.
+ * (version, checksum algorithm, the multipart fields) are not checked here,
+ * and `parseLocationMetadata` in `OfflineQRReceiver.tsx` does not check them
+ * yet either: a crafted metadata QR can still start a broken transfer.
  */
 function isOfflineMetadata(value: unknown): value is OfflineMetadata {
   if (typeof value !== 'object' || value === null) return false;
@@ -126,13 +127,11 @@ function parseScannedCode(bytes: Uint8Array, source: ScanSource): ScannedCode {
     return { kind: 'camera-only', key, purpose: 'text-stream' };
   }
   const text = new TextDecoder().decode(bytes);
-  if (source === 'upload' && text.startsWith(OFFLINE_METADATA_MAGIC)) {
-    return { kind: 'camera-only', key, purpose: 'file-transfer' };
-  }
   const metadata = parseOfflineMetadata(text);
-  return metadata
-    ? { kind: 'offline-metadata', key, text, metadata }
-    : { kind: 'text', key, text };
+  if (!metadata) return { kind: 'text', key, text };
+  return source === 'upload'
+    ? { kind: 'camera-only', key, purpose: 'file-transfer' }
+    : { kind: 'offline-metadata', key, text, metadata };
 }
 
 const Scan = ({ onGenerateQR, mode }: ScanProps) => {
