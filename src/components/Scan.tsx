@@ -11,7 +11,10 @@ import {
   CardTitle,
 } from '@/components/ui/card';
 import { useRxingQRScanner } from '@/hooks/useRxingQRScanner';
-import { decodeQRFromImage } from '@/utils/rxingWorkerUtils';
+import {
+  decodeQRFromImage,
+  MAX_QR_CODES_PER_IMAGE,
+} from '@/utils/rxingWorkerUtils';
 import { isTextFountainFrame } from '@/utils/textFountainProtocol';
 import { OFFLINE_METADATA_MAGIC } from '../constants';
 import { TextFountainReceiver } from './fountain_qr/TextFountainReceiver';
@@ -44,32 +47,99 @@ interface ScanProps {
   mode: 'camera' | 'file';
 }
 
+type ScanSource = 'camera' | 'upload';
+
+/** One QR code read from the camera or a picture, by what it holds. */
+type ScannedCode =
+  | { kind: 'text'; key: string; text: string }
+  | {
+      kind: 'offline-metadata';
+      key: string;
+      text: string;
+      metadata: OfflineMetadata;
+    }
+  /**
+   * A file transfer's metadata or a frame of a long-text stream, read from a
+   * picture. Receiving either takes the camera, so a picture only names it.
+   */
+  | {
+      kind: 'camera-only';
+      key: string;
+      purpose: 'file-transfer' | 'text-stream';
+    };
+
+/** The JSON type of each field every offline metadata QR carries. */
+const OFFLINE_METADATA_FIELD_TYPES = {
+  version: 'number',
+  sessionId: 'number',
+  fileName: 'string',
+  fileType: 'string',
+  fileSize: 'number',
+  timestamp: 'number',
+  totalSourceBlocks: 'number',
+  blockSize: 'number',
+  chunkSize: 'number',
+  checksumAlg: 'string',
+  checksum: 'string',
+  feedbackEnabled: 'boolean',
+} as const;
+
 /**
- * Whether this site already has camera access, so starting the camera shows no
- * permission prompt. False where the browser cannot say (Firefox).
+ * Checks the fields' types, so a malformed code shows as plain text instead
+ * of breaking the render of every result beside it. The protocol's values
+ * (version, checksum algorithm, the multipart fields) are not checked here,
+ * and `parseLocationMetadata` in `OfflineQRReceiver.tsx` does not check them
+ * yet either: a crafted metadata QR can still start a broken transfer.
  */
-async function hasCameraPermission(): Promise<boolean> {
-  try {
-    const status = await navigator.permissions.query({
-      name: 'camera' as PermissionName,
-    });
-    return status.state === 'granted';
-  } catch {
-    return false;
-  }
+function isOfflineMetadata(value: unknown): value is OfflineMetadata {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    record.type === 'METADATA' &&
+    record.mode === 'fountain' &&
+    Object.entries(OFFLINE_METADATA_FIELD_TYPES).every(
+      ([field, type]) => typeof record[field] === type,
+    )
+  );
 }
 
-type QRCodeType = 'offline-metadata' | 'text';
+function parseOfflineMetadata(text: string): OfflineMetadata | null {
+  if (!text.startsWith(OFFLINE_METADATA_MAGIC)) return null;
+  try {
+    const parsed: unknown = JSON.parse(
+      text.substring(OFFLINE_METADATA_MAGIC.length),
+    );
+    if (isOfflineMetadata(parsed)) {
+      return parsed;
+    }
+    console.error('Invalid offline metadata structure');
+  } catch (error) {
+    console.error('Invalid offline metadata in QR code:', error);
+  }
+  return null;
+}
 
-interface ParsedQRData {
-  type: QRCodeType;
-  offlineMetadata?: OfflineMetadata;
+function parseScannedCode(bytes: Uint8Array, source: ScanSource): ScannedCode {
+  const key = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(
+    '',
+  );
+  if (isTextFountainFrame(bytes)) {
+    return { kind: 'camera-only', key, purpose: 'text-stream' };
+  }
+  const text = new TextDecoder().decode(bytes);
+  const metadata = parseOfflineMetadata(text);
+  if (!metadata) return { kind: 'text', key, text };
+  return source === 'upload'
+    ? { kind: 'camera-only', key, purpose: 'file-transfer' }
+    : { kind: 'offline-metadata', key, text, metadata };
 }
 
 const Scan = ({ onGenerateQR, mode }: ScanProps) => {
   const navigate = useNavigate();
-  const [scannedText, setScannedText] = useState<string | null>(null);
-  const [parsedQRData, setParsedQRData] = useState<ParsedQRData | null>(null);
+  const [scannedCodes, setScannedCodes] = useState<ScannedCode[] | null>(null);
+  // The reader stopped at its limit, counting repeats of the same code, so
+  // the picture may hold codes that are not shown.
+  const [readLimitReached, setReadLimitReached] = useState(false);
   const [textFountainModeActive, setTextFountainModeActive] = useState(false);
   const [textFountainInitialFrame, setTextFountainInitialFrame] =
     useState<Uint8Array | null>(null);
@@ -85,71 +155,44 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
   const [uploadError, setUploadError] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Opening the camera page goes straight to scanning when camera access was
-  // already granted. Otherwise the first tap on "start" asks for it. The
-  // routes key this component by mode, so this runs on each entry to the
-  // camera page and `mode` never changes under it.
-  useEffect(() => {
-    if (mode !== 'camera') return;
-    let cancelled = false;
-    void hasCameraPermission().then((granted) => {
-      if (!cancelled && granted) setScanning(true);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [mode]);
-
-  // Handle QR scan results (multiple QR codes from a single scan)
-  const handleQRScan = useCallback((qrCodes: Uint8Array[]) => {
-    if (!qrCodes || qrCodes.length === 0) {
-      return;
-    }
-
-    const rawBytes = qrCodes[0];
-    if (isTextFountainFrame(rawBytes)) {
-      setScanning(false);
-      setScannedText(null);
-      setParsedQRData(null);
-      setTextFountainInitialFrame(rawBytes.slice());
-      setTextFountainModeActive(true);
-      return;
-    }
-
-    const data = new TextDecoder().decode(rawBytes);
-    console.log('QR code detected:', data);
-
-    // Always set the scanned text
-    setScanning(false);
-    setTextFountainModeActive(false);
-    setTextFountainInitialFrame(null);
-    setScannedText(data);
-
-    if (data.startsWith(OFFLINE_METADATA_MAGIC)) {
-      try {
-        const jsonData = data.substring(OFFLINE_METADATA_MAGIC.length);
-        const parsedData = JSON.parse(jsonData) as OfflineMetadata;
-        console.log('Parsed offline metadata:', parsedData);
-        // Validate that it's actually metadata
-        if (parsedData.type === 'METADATA' && parsedData.mode === 'fountain') {
-          setParsedQRData({
-            type: 'offline-metadata',
-            offlineMetadata: parsedData,
-          });
-        } else {
-          console.error('Invalid offline metadata structure');
-          setParsedQRData({ type: 'text' });
-        }
-      } catch (error) {
-        console.error('Invalid offline metadata in QR code:', error);
-        setParsedQRData({ type: 'text' });
+  // The camera reads one QR code at a time; a picture can hold several.
+  const handleQRScan = useCallback(
+    (qrCodes: Uint8Array[], source: ScanSource) => {
+      if (!qrCodes || qrCodes.length === 0) {
+        return;
       }
-    } else {
-      // Regular text QR code
-      console.log('Regular text QR code:', data);
-      setParsedQRData({ type: 'text' });
-    }
-  }, []);
+
+      setScanning(false);
+
+      // A frame of a long-text stream seen by the camera starts receiving the
+      // stream there.
+      if (source === 'camera' && isTextFountainFrame(qrCodes[0])) {
+        setScannedCodes(null);
+        setTextFountainInitialFrame(qrCodes[0].slice());
+        setTextFountainModeActive(true);
+        return;
+      }
+
+      // The same code printed twice in a picture is shown once.
+      const codes = new Map<string, ScannedCode>();
+      for (const bytes of qrCodes) {
+        const code = parseScannedCode(bytes, source);
+        if (!codes.has(code.key)) codes.set(code.key, code);
+      }
+      console.log('QR codes detected:', [...codes.values()]);
+
+      setTextFountainModeActive(false);
+      setTextFountainInitialFrame(null);
+      setScannedCodes([...codes.values()]);
+      setReadLimitReached(qrCodes.length >= MAX_QR_CODES_PER_IMAGE);
+    },
+    [],
+  );
+
+  const handleCameraScan = useCallback(
+    (qrCodes: Uint8Array[]) => handleQRScan(qrCodes, 'camera'),
+    [handleQRScan],
+  );
 
   // Handle camera errors
   const handleCameraError = useCallback((error: string) => {
@@ -158,7 +201,7 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
   }, []);
 
   const { videoRef, canvasRef, availableCameras } = useRxingQRScanner({
-    onScan: handleQRScan,
+    onScan: handleCameraScan,
     onError: handleCameraError,
     isScanning: scanning,
     facingMode: facingMode,
@@ -209,16 +252,80 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
     });
   };
 
-  const handleProceedToOfflineReceive = () => {
-    if (
-      parsedQRData?.type === 'offline-metadata' &&
-      parsedQRData.offlineMetadata
-    ) {
-      // Navigate to /offline/receive with metadata in location state
-      navigate('/offline/receive', {
-        state: { metadata: parsedQRData.offlineMetadata },
-      });
+  const handleProceedToOfflineReceive = (metadata: OfflineMetadata) => {
+    navigate('/offline/receive', { state: { metadata } });
+  };
+
+  const renderScannedCode = (code: ScannedCode) => {
+    if (code.kind === 'camera-only') {
+      return (
+        <Alert className="text-left">
+          <AlertDescription className="space-y-3">
+            <p>
+              {code.purpose === 'file-transfer'
+                ? '📡 This QR code starts a file transfer, which is received with the camera.'
+                : '📶 This QR code is a frame of an animated long-text stream. Scan the animation with the camera to receive the text.'}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => navigate('/scan/camera')}
+            >
+              📷 Scan with the Camera
+            </Button>
+          </AlertDescription>
+        </Alert>
+      );
     }
+
+    return (
+      <>
+        {code.kind === 'offline-metadata' && (
+          <>
+            <Alert className="bg-amber-50 border-amber-200">
+              <AlertDescription className="space-y-2">
+                <div className="font-medium flex items-center gap-2">
+                  📡 Offline File Transfer Detected
+                </div>
+                <p className="text-sm text-muted-foreground">
+                  This QR code contains metadata for an offline file transfer.
+                  Click below to proceed to receive the file data.
+                </p>
+              </AlertDescription>
+            </Alert>
+            <div className="flex justify-center">
+              <Button
+                onClick={() => handleProceedToOfflineReceive(code.metadata)}
+                className="flex items-center gap-2"
+              >
+                📡 Proceed to Receive Data
+              </Button>
+            </div>
+            <OfflineMetadataDetails
+              metadata={{
+                fileName: code.metadata.fileName,
+                fileSize: code.metadata.fileSize,
+                totalSourceBlocks: code.metadata.totalSourceBlocks,
+              }}
+            />
+          </>
+        )}
+        <div className="bg-muted p-4 rounded-md font-mono text-sm whitespace-pre-wrap break-words max-h-[300px] overflow-y-auto text-left">
+          {renderTextWithLinks(code.text)}
+        </div>
+        <div className="flex justify-center gap-3 flex-wrap">
+          <Button variant="outline" onClick={() => copyToClipboard(code.text)}>
+            📋 Copy Text
+          </Button>
+          {onGenerateQR && code.kind === 'text' && (
+            <Button onClick={() => onGenerateQR(code.text)}>
+              🔄 Generate QR Code from Result
+            </Button>
+          )}
+        </div>
+      </>
+    );
   };
 
   const startScanning = () => {
@@ -240,8 +347,7 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
   // From a result back to scanning: the camera page reopens the camera at
   // once, the upload page goes back to its file picker.
   const scanAnother = () => {
-    setScannedText(null);
-    setParsedQRData(null);
+    setScannedCodes(null);
     if (mode === 'camera') {
       startScanning();
     }
@@ -265,7 +371,7 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
         );
       } else {
         console.log('QR codes detected from uploaded image:', results);
-        handleQRScan(results);
+        handleQRScan(results, 'upload');
       }
     } catch (error) {
       console.error('Failed to scan QR code from image:', error);
@@ -301,15 +407,14 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
           onReset={() => {
             setTextFountainModeActive(false);
             setTextFountainInitialFrame(null);
-            setScannedText(null);
-            setParsedQRData(null);
+            setScannedCodes(null);
             setScanning(false);
             setCameraError(null);
           }}
         />
       )}
 
-      {!textFountainModeActive && !scanning && !scannedText && (
+      {!textFountainModeActive && !scanning && !scannedCodes && (
         <Card>
           <CardContent className="p-4 sm:p-8 text-center">
             <div className="space-y-4 sm:space-y-6">
@@ -395,7 +500,8 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
                           Tap to choose an image containing a QR code
                         </div>
                         <div className="text-xs text-gray-500">
-                          Supports JPG, PNG, GIF, WebP
+                          Reads up to {MAX_QR_CODES_PER_IMAGE} QR codes in one
+                          picture. Supports JPG, PNG, GIF, WebP
                         </div>
                       </div>
                     </div>
@@ -455,76 +561,41 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
         </Card>
       )}
 
-      {!textFountainModeActive && scannedText && (
+      {!textFountainModeActive && scannedCodes && (
         <Card>
           <CardHeader className="text-center">
             <CardTitle className="text-green-600 flex items-center justify-center gap-2">
-              ✅ QR Code Scanned
+              {scannedCodes.length === 1
+                ? '✅ QR Code Scanned'
+                : `✅ ${scannedCodes.length} QR Codes Found`}
             </CardTitle>
-            <CardDescription className="flex items-center gap-2 justify-center">
-              <span className="text-2xl">📄</span>
-              <span className="text-lg font-semibold">Text Content</span>
-            </CardDescription>
+            {readLimitReached && (
+              <CardDescription>
+                Reached the {MAX_QR_CODES_PER_IMAGE}-code detection limit.
+                Additional QR codes may not be shown.
+              </CardDescription>
+            )}
           </CardHeader>
           <CardContent className="space-y-4">
-            {parsedQRData?.type === 'offline-metadata' &&
-              (() => {
-                const metadata = parsedQRData.offlineMetadata;
-                return (
-                  <>
-                    <Alert className="bg-amber-50 border-amber-200">
-                      <AlertDescription className="space-y-2">
-                        <div className="font-medium flex items-center gap-2">
-                          📡 Offline File Transfer Detected
-                        </div>
-                        <p className="text-sm text-muted-foreground">
-                          This QR code contains metadata for an offline file
-                          transfer. Click below to proceed to receive the file
-                          data.
-                        </p>
-                      </AlertDescription>
-                    </Alert>
-                    <div className="flex justify-center">
-                      <Button
-                        onClick={handleProceedToOfflineReceive}
-                        className="flex items-center gap-2"
-                      >
-                        📡 Proceed to Receive Data
-                      </Button>
-                    </div>
-                    {metadata && (
-                      <OfflineMetadataDetails
-                        metadata={{
-                          fileName: metadata.fileName,
-                          fileSize: metadata.fileSize,
-                          totalSourceBlocks: metadata.totalSourceBlocks,
-                        }}
-                      />
-                    )}
-                  </>
-                );
-              })()}
-            <div className="space-y-3">
-              <div className="bg-muted p-4 rounded-md font-mono text-sm whitespace-pre-wrap break-words max-h-[300px] overflow-y-auto text-left">
-                {renderTextWithLinks(scannedText)}
+            {scannedCodes.map((code, index) => (
+              <div
+                key={code.key}
+                className={
+                  scannedCodes.length > 1
+                    ? 'space-y-3 border rounded-lg p-3 sm:p-4'
+                    : 'space-y-3'
+                }
+              >
+                {scannedCodes.length > 1 && (
+                  <div className="text-sm font-semibold text-muted-foreground">
+                    QR code {index + 1}
+                  </div>
+                )}
+                {renderScannedCode(code)}
               </div>
-
-              <div className="flex justify-center gap-3 flex-wrap">
-                <Button
-                  variant="outline"
-                  onClick={() => copyToClipboard(scannedText)}
-                >
-                  📋 Copy Text
-                </Button>
-                <Button onClick={scanAnother}>📷 Scan Another QR</Button>
-              </div>
-              {onGenerateQR && parsedQRData?.type === 'text' && (
-                <div className="flex justify-center">
-                  <Button onClick={() => onGenerateQR(scannedText)}>
-                    🔄 Generate QR Code from Result
-                  </Button>
-                </div>
-              )}
+            ))}
+            <div className="flex justify-center">
+              <Button onClick={scanAnother}>📷 Scan Another QR</Button>
             </div>
           </CardContent>
         </Card>

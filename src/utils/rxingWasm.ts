@@ -47,11 +47,12 @@ export interface RxingReaderOptions {
    * leave disabled on battery-critical live scanning loops.
    */
   binarizerFallback?: boolean;
+  /**
+   * Stop after this many QR codes. Default 1, so the live camera scanners
+   * stop at the first valid detection; a picture upload asks for more.
+   */
+  maxSymbols?: number;
 }
-
-// Hardcoded to 1: every consumer in this app reads only `results[0]`, so the
-// underlying multi-decode loop short-circuits on the first valid detection.
-const MAX_SYMBOLS = 1;
 
 let wasmInitialized = false;
 let wasmInitPromise: Promise<void> | null = null;
@@ -85,6 +86,7 @@ export async function readQrCodesFromRgba(
     tryInvert = false,
     binarizer = 'hybrid',
     binarizerFallback = false,
+    maxSymbols = 1,
   } = options;
 
   return read_qr_codes_rgba(rgba, width, height, {
@@ -92,7 +94,7 @@ export async function readQrCodesFromRgba(
     try_invert: tryInvert,
     binarizer,
     binarizer_fallback: binarizerFallback,
-    max_symbols: MAX_SYMBOLS,
+    max_symbols: maxSymbols,
   });
 }
 
