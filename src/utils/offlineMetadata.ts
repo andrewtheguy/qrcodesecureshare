@@ -41,11 +41,18 @@ const FIELD_CHECKS: Record<
   fileType: isNonEmptyString,
   fileSize: isCount,
   timestamp: (value) => Number.isFinite(value),
-  totalSourceBlocks: isCount,
+  // The sender's count, which the decoder needs to know when it is done.
+  totalSourceBlocks: (value, record) =>
+    isCount(value) &&
+    isPositiveInteger(record.blockSize) &&
+    isCount(record.fileSize) &&
+    value === Math.ceil(Number(record.fileSize) / Number(record.blockSize)),
   blockSize: isPositiveInteger,
   chunkSize: isPositiveInteger,
   checksumAlg: (value) => value === 'crc32',
-  checksum: isNonEmptyString,
+  // CRC32 as 8 hex digits, which the decoder compares with the file's own.
+  checksum: (value) =>
+    typeof value === 'string' && /^[0-9a-f]{8}$/i.test(value),
   feedbackEnabled: (value) => typeof value === 'boolean',
   partBasedMode: (value) => value === undefined || typeof value === 'boolean',
   // The receiver divides by it in part-based mode, so there it is required.
