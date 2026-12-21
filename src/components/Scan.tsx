@@ -47,6 +47,8 @@ interface ScanProps {
   mode: 'camera' | 'file';
 }
 
+type ScanSource = 'camera' | 'upload';
+
 /** One QR code read from the camera or a picture, by what it holds. */
 type ScannedCode =
   | { kind: 'text'; key: string; text: string }
@@ -56,8 +58,15 @@ type ScannedCode =
       text: string;
       metadata: OfflineMetadata;
     }
-  /** A frame of an animated long-text stream, only listed among several codes. */
-  | { kind: 'text-fountain-frame'; key: string };
+  /**
+   * A file transfer's metadata or a frame of a long-text stream, read from a
+   * picture. Receiving either takes the camera, so a picture only names it.
+   */
+  | {
+      kind: 'camera-only';
+      key: string;
+      purpose: 'file-transfer' | 'text-stream';
+    };
 
 /** The JSON type of each field every offline metadata QR carries. */
 const OFFLINE_METADATA_FIELD_TYPES = {
@@ -109,14 +118,17 @@ function parseOfflineMetadata(text: string): OfflineMetadata | null {
   return null;
 }
 
-function parseScannedCode(bytes: Uint8Array): ScannedCode {
+function parseScannedCode(bytes: Uint8Array, source: ScanSource): ScannedCode {
   const key = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join(
     '',
   );
   if (isTextFountainFrame(bytes)) {
-    return { kind: 'text-fountain-frame', key };
+    return { kind: 'camera-only', key, purpose: 'text-stream' };
   }
   const text = new TextDecoder().decode(bytes);
+  if (source === 'upload' && text.startsWith(OFFLINE_METADATA_MAGIC)) {
+    return { kind: 'camera-only', key, purpose: 'file-transfer' };
+  }
   const metadata = parseOfflineMetadata(text);
   return metadata
     ? { kind: 'offline-metadata', key, text, metadata }
@@ -145,35 +157,43 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // The camera reads one QR code at a time; a picture can hold several.
-  const handleQRScan = useCallback((qrCodes: Uint8Array[]) => {
-    if (!qrCodes || qrCodes.length === 0) {
-      return;
-    }
+  const handleQRScan = useCallback(
+    (qrCodes: Uint8Array[], source: ScanSource) => {
+      if (!qrCodes || qrCodes.length === 0) {
+        return;
+      }
 
-    setScanning(false);
+      setScanning(false);
 
-    // A lone frame of a long-text stream starts receiving the stream. Among
-    // other codes it is only listed, since receiving it takes the camera.
-    if (qrCodes.length === 1 && isTextFountainFrame(qrCodes[0])) {
-      setScannedCodes(null);
-      setTextFountainInitialFrame(qrCodes[0].slice());
-      setTextFountainModeActive(true);
-      return;
-    }
+      // A frame of a long-text stream seen by the camera starts receiving the
+      // stream there.
+      if (source === 'camera' && isTextFountainFrame(qrCodes[0])) {
+        setScannedCodes(null);
+        setTextFountainInitialFrame(qrCodes[0].slice());
+        setTextFountainModeActive(true);
+        return;
+      }
 
-    // The same code printed twice in a picture is shown once.
-    const codes = new Map<string, ScannedCode>();
-    for (const bytes of qrCodes) {
-      const code = parseScannedCode(bytes);
-      if (!codes.has(code.key)) codes.set(code.key, code);
-    }
-    console.log('QR codes detected:', [...codes.values()]);
+      // The same code printed twice in a picture is shown once.
+      const codes = new Map<string, ScannedCode>();
+      for (const bytes of qrCodes) {
+        const code = parseScannedCode(bytes, source);
+        if (!codes.has(code.key)) codes.set(code.key, code);
+      }
+      console.log('QR codes detected:', [...codes.values()]);
 
-    setTextFountainModeActive(false);
-    setTextFountainInitialFrame(null);
-    setScannedCodes([...codes.values()]);
-    setReadLimitReached(qrCodes.length >= MAX_QR_CODES_PER_IMAGE);
-  }, []);
+      setTextFountainModeActive(false);
+      setTextFountainInitialFrame(null);
+      setScannedCodes([...codes.values()]);
+      setReadLimitReached(qrCodes.length >= MAX_QR_CODES_PER_IMAGE);
+    },
+    [],
+  );
+
+  const handleCameraScan = useCallback(
+    (qrCodes: Uint8Array[]) => handleQRScan(qrCodes, 'camera'),
+    [handleQRScan],
+  );
 
   // Handle camera errors
   const handleCameraError = useCallback((error: string) => {
@@ -182,7 +202,7 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
   }, []);
 
   const { videoRef, canvasRef, availableCameras } = useRxingQRScanner({
-    onScan: handleQRScan,
+    onScan: handleCameraScan,
     onError: handleCameraError,
     isScanning: scanning,
     facingMode: facingMode,
@@ -238,12 +258,23 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
   };
 
   const renderScannedCode = (code: ScannedCode) => {
-    if (code.kind === 'text-fountain-frame') {
+    if (code.kind === 'camera-only') {
       return (
-        <Alert>
-          <AlertDescription>
-            📶 A frame of an animated long-text stream. Scan the animation with
-            the camera to receive the text.
+        <Alert className="text-left">
+          <AlertDescription className="space-y-3">
+            <p>
+              {code.purpose === 'file-transfer'
+                ? '📡 This QR code starts a file transfer, which is received with the camera.'
+                : '📶 This QR code is a frame of an animated long-text stream. Scan the animation with the camera to receive the text.'}
+            </p>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              onClick={() => navigate('/scan/camera')}
+            >
+              📷 Scan with the Camera
+            </Button>
           </AlertDescription>
         </Alert>
       );
@@ -341,7 +372,7 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
         );
       } else {
         console.log('QR codes detected from uploaded image:', results);
-        handleQRScan(results);
+        handleQRScan(results, 'upload');
       }
     } catch (error) {
       console.error('Failed to scan QR code from image:', error);
