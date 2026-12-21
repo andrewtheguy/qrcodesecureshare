@@ -16,6 +16,10 @@ interface ScanResult {
 // extra full pipeline pass — acceptable for a one-shot upload, not for the
 // 30fps live scanner (see `FountainQRDataScanner.tsx`). A picture can hold
 // several QR codes, so it reads up to `MAX_QR_CODES_PER_IMAGE` of them.
+// Known limit: `tryInvert` retries inverted only when the first pass finds
+// nothing, so in a picture with both dark-on-light and light-on-dark codes
+// only the dark-on-light ones are read. A second inverted pass would cover
+// it at the cost of decoding every upload twice.
 export const MAX_QR_CODES_PER_IMAGE = 16;
 
 const MAXIMIZED_DETECTION_OPTIONS: RxingReaderOptions = {

@@ -59,13 +59,45 @@ type ScannedCode =
   /** A frame of an animated long-text stream, only listed among several codes. */
   | { kind: 'text-fountain-frame'; key: string };
 
+/** The JSON type of each field every offline metadata QR carries. */
+const OFFLINE_METADATA_FIELD_TYPES = {
+  version: 'number',
+  sessionId: 'number',
+  fileName: 'string',
+  fileType: 'string',
+  fileSize: 'number',
+  timestamp: 'number',
+  totalSourceBlocks: 'number',
+  blockSize: 'number',
+  chunkSize: 'number',
+  checksumAlg: 'string',
+  checksum: 'string',
+  feedbackEnabled: 'boolean',
+} as const;
+
+/**
+ * Checks the fields' types, so a malformed code shows as plain text instead
+ * of breaking the render of every result beside it.
+ */
+function isOfflineMetadata(value: unknown): value is OfflineMetadata {
+  if (typeof value !== 'object' || value === null) return false;
+  const record = value as Record<string, unknown>;
+  return (
+    record.type === 'METADATA' &&
+    record.mode === 'fountain' &&
+    Object.entries(OFFLINE_METADATA_FIELD_TYPES).every(
+      ([field, type]) => typeof record[field] === type,
+    )
+  );
+}
+
 function parseOfflineMetadata(text: string): OfflineMetadata | null {
   if (!text.startsWith(OFFLINE_METADATA_MAGIC)) return null;
   try {
-    const parsed = JSON.parse(
+    const parsed: unknown = JSON.parse(
       text.substring(OFFLINE_METADATA_MAGIC.length),
-    ) as OfflineMetadata;
-    if (parsed.type === 'METADATA' && parsed.mode === 'fountain') {
+    );
+    if (isOfflineMetadata(parsed)) {
       return parsed;
     }
     console.error('Invalid offline metadata structure');
@@ -92,7 +124,8 @@ function parseScannedCode(bytes: Uint8Array): ScannedCode {
 const Scan = ({ onGenerateQR, mode }: ScanProps) => {
   const navigate = useNavigate();
   const [scannedCodes, setScannedCodes] = useState<ScannedCode[] | null>(null);
-  // A picture with more QR codes than the reader takes shows only the first.
+  // The reader stopped at its limit, counting repeats of the same code, so
+  // the picture may hold codes that are not shown.
   const [readLimitReached, setReadLimitReached] = useState(false);
   const [textFountainModeActive, setTextFountainModeActive] = useState(false);
   const [textFountainInitialFrame, setTextFountainInitialFrame] =
@@ -506,8 +539,8 @@ const Scan = ({ onGenerateQR, mode }: ScanProps) => {
             </CardTitle>
             {readLimitReached && (
               <CardDescription>
-                Showing the first {MAX_QR_CODES_PER_IMAGE} QR codes found in the
-                picture.
+                Reached the {MAX_QR_CODES_PER_IMAGE}-code detection limit.
+                Additional QR codes may not be shown.
               </CardDescription>
             )}
           </CardHeader>
