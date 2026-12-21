@@ -14,12 +14,16 @@ interface ScanResult {
 // (Hybrid loses on stylized clean-bg QRs with colored finders; Global loses
 // on uneven illumination), so the fallback covers both at the cost of one
 // extra full pipeline pass — acceptable for a one-shot upload, not for the
-// 30fps live scanner (see `FountainQRDataScanner.tsx`).
+// 30fps live scanner (see `FountainQRDataScanner.tsx`). A picture can hold
+// several QR codes, so it reads up to `MAX_QR_CODES_PER_IMAGE` of them.
+export const MAX_QR_CODES_PER_IMAGE = 16;
+
 const MAXIMIZED_DETECTION_OPTIONS: RxingReaderOptions = {
   tryHarder: true,
   tryInvert: true,
   binarizer: 'hybrid',
   binarizerFallback: true,
+  maxSymbols: MAX_QR_CODES_PER_IMAGE,
 };
 
 /**

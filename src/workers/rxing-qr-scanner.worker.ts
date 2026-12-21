@@ -78,8 +78,8 @@ self.onmessage = async (e: MessageEvent<unknown>) => {
         // not worth it on the fast scanner default — callers that want
         // robustness opt in via `MAXIMIZED_DETECTION_OPTIONS`). Rotation is
         // handled natively by rxing's finder-pattern canonical reordering,
-        // so no rotation-retry flag is needed. Single-symbol output is
-        // enforced at the wasm boundary in `readQrCodesFromRgba`.
+        // so no rotation-retry flag is needed. `readQrCodesFromRgba` stops at
+        // the first QR code unless `maxSymbols` asks for more.
         tryHarder: false,
         tryInvert: false,
         binarizer: 'hybrid',
