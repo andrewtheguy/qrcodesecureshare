@@ -1,6 +1,6 @@
 # QR Secure Share
 
-> A free web app that makes and scans QR codes, and moves small files between two devices with animated QR codes, with no network connection between them. Everything is processed in the browser; nothing is sent to a server.
+> A free web app that makes and scans QR codes, and moves small files between two devices with animated QR codes, with no network connection between them. Everything is processed in the browser; files and text are never sent to a server.
 
 The app runs in JavaScript, so its pages have no text until it starts. This file describes them.
 

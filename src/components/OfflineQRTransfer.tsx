@@ -92,7 +92,7 @@ export default function OfflineQRTransfer({
       if (file.size > MAX_FILE_SIZE_FOUNTAIN_FEEDBACK) {
         const selectedSizeMB = (file.size / 1024 / 1024).toFixed(2);
         alert(
-          `File size must be under ${MAX_SIZE_MB}MB for offline transfer. Selected file is ${selectedSizeMB}MB.\n\nPlease use "Online Send" below for files up to 100MB.`,
+          `File size must be under ${MAX_SIZE_MB}MB for offline transfer. Selected file is ${selectedSizeMB}MB.\n\nPlease use "Online Send" below for files up to 2GB.`,
         );
         // Clear the file input so re-selecting the same file works
         e.target.value = '';
@@ -267,7 +267,7 @@ export default function OfflineQRTransfer({
                     </span>
                   </div>
                   <p className="text-muted-foreground text-sm leading-relaxed">
-                    Transfer files up to 100MB via secure WebRTC P2P connection.
+                    Transfer files up to 2GB over a direct WebRTC connection.
                     Perfect for larger files when both devices have internet
                     access.
                   </p>
@@ -327,12 +327,13 @@ export default function OfflineQRTransfer({
                             <span className="bg-primary/10 text-primary w-6 h-6 rounded-full flex items-center justify-center text-xs">
                               3
                             </span>
-                            Air-Gapped Security
+                            Air-Gapped Transfer
                           </h3>
                           <p className="text-sm text-muted-foreground leading-relaxed">
-                            All processing is local. No data ever leaves your
-                            device via the internet, making it ideal for highly
-                            sensitive data or air-gapped environments.
+                            Your file never goes over a network, so this works
+                            between air-gapped devices. The QR codes are not
+                            encrypted: anyone who can see or record the screen
+                            can read the file.
                           </p>
                         </div>
                         <div className="space-y-3">
@@ -396,7 +397,7 @@ export default function OfflineQRTransfer({
                             <ul className="text-sm text-blue-800 dark:text-blue-400 space-y-1 ml-5 list-disc">
                               <li>
                                 Transferring <strong>large files</strong> (up to
-                                100MB) or folders
+                                2GB) or folders
                               </li>
                               <li>
                                 When <strong>speed</strong> is a priority (uses

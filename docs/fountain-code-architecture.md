@@ -1,6 +1,6 @@
 # Offline File Transfer Architecture
 
-A comprehensive guide to the offline file transfer system that enables secure file sharing using animated QR codes without requiring network connectivity.
+A comprehensive guide to the offline file transfer system that shares files using animated QR codes without requiring network connectivity.
 
 ## Table of Contents
 1. [Introduction & Overview](#introduction--overview)
@@ -20,11 +20,13 @@ A comprehensive guide to the offline file transfer system that enables secure fi
 
 ### What is Offline File Transfer?
 
-Offline file transfer enables secure file sharing between devices using only cameras and displays - no network connection required. The sender displays animated QR codes containing encoded file data, while the receiver scans these codes to reconstruct the original file.
+Offline file transfer shares files between devices using only cameras and displays - no network connection required. The sender displays animated QR codes containing encoded file data, while the receiver scans these codes to reconstruct the original file.
+
+The QR codes are not encrypted: anyone who can see or record the sender's screen can read the file.
 
 ### Why It Exists
 
-- **Air-gapped security**: Transfer sensitive data between isolated systems
+- **Air-gapped transfer**: Move files between isolated systems
 - **Network-free operation**: Works in environments without WiFi or cellular connectivity
 - **No infrastructure required**: No servers, no cloud services, no accounts
 - **Visual verification**: Users can physically see and control the data transfer
@@ -63,7 +65,7 @@ Offline file transfer enables secure file sharing between devices using only cam
 | **Any-Order Reception** | Chunks can be received in any sequence |
 | **Rateless Encoding** | Unlimited chunks from finite data |
 | **Self-Healing** | Missing chunks are automatically compensated |
-| **Part Streaming** | Large files transfer with bounded memory |
+| **Part-Based Transfer** | Each part is decoded and verified on its own |
 
 ---
 
@@ -80,8 +82,8 @@ Offline file transfer enables secure file sharing between devices using only cam
 │  │   React UI      │    │   Web Workers   │    │   WASM Module   │         │
 │  │   Components    │◄──►│   (Background)  │◄──►│   (Rust Core)   │         │
 │  │                 │    │                 │    │                 │         │
-│  │  • QR Display   │    │  • Encoder      │    │  • Fountain     │         │
-│  │  • Scanner      │    │    Worker       │    │    Encoder      │         │
+│  │  • QR Display   │    │  • QR images    │    │  • Fountain     │         │
+│  │  • Scanner      │    │                 │    │    Encoder      │         │
 │  │  • Progress     │    │  • Decoder      │    │  • Fountain     │         │
 │  │  • Controls     │    │    Worker       │    │    Decoder      │         │
 │  └─────────────────┘    └─────────────────┘    │  • Distribution │         │
@@ -96,7 +98,7 @@ Offline file transfer enables secure file sharing between devices using only cam
 | Module | Responsibility |
 |--------|----------------|
 | **React UI** | User interaction, QR display, camera capture, progress visualization |
-| **Web Workers** | Background processing to keep UI responsive, manages WASM lifecycle |
+| **Web Workers** | Render the sender's QR images, read camera frames and run the decoder, to keep the UI responsive. The encoder runs on the page's own thread |
 | **WASM Encoder** | Splits file into blocks, generates fountain-encoded chunks |
 | **WASM Decoder** | Processes received chunks, runs belief propagation, reconstructs data |
 | **Distribution** | Robust Soliton degree sampling for optimal chunk generation |
@@ -107,9 +109,9 @@ Offline file transfer enables secure file sharing between devices using only cam
 ```
 SENDER FLOW:
 ┌──────────┐    ┌──────────┐    ┌──────────┐    ┌──────────┐    ┌──────────┐
-│  User    │    │  React   │    │  Worker  │    │  WASM    │    │  QR      │
-│  selects │───►│  reads   │───►│  calls   │───►│  encodes │───►│  renders │
-│  file    │    │  file    │    │  encoder │    │  chunks  │    │  stream  │
+│  User    │    │  React   │    │  WASM    │    │  Worker  │    │  Screen  │
+│  selects │───►│  reads   │───►│  encodes │───►│  renders │───►│  shows   │
+│  file    │    │  file    │    │  chunks  │    │  QR code │    │  stream  │
 └──────────┘    └──────────┘    └──────────┘    └──────────┘    └──────────┘
 
 RECEIVER FLOW:
@@ -129,20 +131,19 @@ RECEIVER FLOW:
 ```mermaid
 flowchart TD
     A[1. File Selection] --> B[2. Mode Configuration]
-    B --> C{File Size?}
-    C -->|Small| D[Single Mode]
-    C -->|Large| E[Part-Based Mode]
+    B --> C{Mode the user picks}
+    C -->|One-Way| D[Single Mode]
+    C -->|Interactive| E[Part-Based Mode]
     D --> F[3. Metadata QR Generation]
     E --> F
-    F --> G[4. Fountain Encoding<br/>WASM Worker]
+    F --> G[4. Fountain Encoding<br/>WASM]
     G --> H[5. Animated QR Stream Display]
-    H --> I{Feedback<br/>Available?}
-    I -->|Yes| J[6. Feedback Reception<br/>Camera]
+    H --> I{Receiver has<br/>the whole file?}
+    I -->|Yes| M[8. Transfer Complete]
+    I -->|No, Interactive:<br/>part complete| J[6. Feedback Reception<br/>Camera or typed code]
     I -->|No| H
-    J --> K{Transfer<br/>Complete?}
-    K -->|No| H
-    K -->|Yes| L[7. ACK Display]
-    L --> M[8. Transfer Complete]
+    J --> L[7. ACK Display<br/>and next part]
+    L --> H
 
     style A fill:#e1f5fe
     style M fill:#c8e6c9
@@ -155,16 +156,17 @@ flowchart TD
 #### Step 1: File Selection
 - User selects a file through the file picker
 - File metadata extracted (name, size, type)
-- System determines appropriate transfer mode based on size
+- Files over 5 MB are refused
 
 #### Step 2: Mode Configuration
-- **Single mode**: Entire file encoded as one unit (smaller files)
-- **Part-based mode**: File split into parts for large files
+- The user picks the mode:
+  - **Interactive** (up to 5 MB): part-based mode, the file split into parts
+  - **One-Way** (up to 2 MB): single mode, the entire file encoded as one unit
 - Block size and QR capacity constraints applied
 
 #### Step 3: Metadata QR Generation
 - First QR code contains transfer metadata:
-  - Session ID for transfer isolation
+  - Session ID, which ties feedback and ACK codes to this transfer
   - File name and total size
   - Block size and total block count
   - Part configuration (if applicable)
@@ -174,28 +176,27 @@ flowchart TD
 #### Step 4: Fountain Encoding
 - File data split into fixed-size blocks
 - WASM encoder initialized with blocks and configuration
-- Random seed offset generated for session uniqueness
+- Seed offset taken from the timestamp, so sessions differ
 - Encoder ready to generate unlimited chunks
 
 #### Step 5: Animated QR Stream Display
 - Chunks generated continuously from encoder
 - Each chunk rendered as QR code
-- Display cycles through chunks at configured FPS
+- Display shows a new chunk at the chosen rate (25 FPS by default, adjustable from 1 to 60)
 - Stream continues indefinitely (rateless property)
 
-#### Step 6: Feedback Reception (Optional)
-- If sender has camera, can receive feedback QR from receiver
-- Feedback indicates which parts have been completed
-- Allows sender to advance to next part for faster completion
+#### Step 6: Feedback Reception (Interactive Mode)
+- When a part other than the last is complete, the receiver shows a feedback QR and a short confirmation code
+- Sender scans the QR, or types in the code when it has no camera
+- Sender advances to the next part
 
 #### Step 7: ACK Display
-- When feedback indicates completion, sender shows ACK QR
-- Receiver scans ACK to confirm transfer success
-- Prevents receiver from waiting indefinitely
+- Sender answers each feedback with an ACK QR
+- Receiver scans the ACK and moves to the next part too
 
 #### Step 8: Transfer Complete
-- Both parties confirmed successful transfer
-- Session resources released
+- The receiver has every block and the file's checksum matches
+- Nothing is sent back for the last part: the user stops the sender's stream
 
 ---
 
@@ -233,19 +234,18 @@ flowchart TD
 #### Step 1: Metadata QR Scanning
 - Receiver starts camera and waits for metadata QR
 - Metadata JSON parsed to extract transfer parameters
-- Session ID recorded for chunk filtering
+- Session ID recorded, to match the ACK codes to this transfer
 
 #### Step 2: Decoder Initialization
 - Web Worker spawned for background processing
 - WASM decoder instantiated with metadata parameters
-- Degree distribution computed for belief propagation
 - Data structures initialized for chunk tracking
 
 #### Step 3: Continuous Data QR Scanning
 - Camera continuously captures frames
 - QR decoder extracts binary data from each frame
 - Magic bytes checked to identify fountain chunks
-- Session ID verified to filter stray QR codes
+- Chunks carry no session ID, so a chunk from another transfer is only caught by the checksums
 
 #### Step 4: Chunk Processing
 - Binary chunk parsed to extract:
@@ -268,8 +268,8 @@ flowchart TD
 - Part progress shown for part-based transfers
 - Scanning rate and decode efficiency metrics
 
-#### Step 7: Feedback Generation
-- When a part completes:
+#### Step 7: Feedback Generation (Interactive Mode)
+- When a part other than the last completes:
   - Verify part checksum matches expected value
   - Generate feedback QR with part completion status
 - Display feedback QR for sender to scan
@@ -284,7 +284,7 @@ flowchart TD
 - If mismatch, transfer marked as corrupted
 
 #### Step 10: Download Trigger
-- Browser download initiated with original filename
+- User clicks "Download file", which keeps the original filename
 - File saved to user's downloads folder
 
 ---
@@ -362,10 +362,10 @@ The degree of a chunk determines how many source blocks are XORed together. The 
 │                                                                              │
 │   Step 1: Split into Blocks                                                 │
 │   ┌─────────────────────────────────────────────────────────────────────┐   │
-│   │  File Data (1200 bytes)                                              │   │
+│   │  File Data (3000 bytes)                                              │   │
 │   │  ┌────────┬────────┬────────┐                                       │   │
-│   │  │Block 0 │Block 1 │Block 2 │  (400 bytes each)                     │   │
-│   │  │ 400B   │ 400B   │ 400B   │                                       │   │
+│   │  │Block 0 │Block 1 │Block 2 │  (1000 bytes each)                    │   │
+│   │  │ 1000B  │ 1000B  │ 1000B  │                                       │   │
 │   │  └────────┴────────┴────────┘                                       │   │
 │   └─────────────────────────────────────────────────────────────────────┘   │
 │                                                                              │
@@ -475,7 +475,7 @@ By waiting until ~110% of the theoretical minimum:
 
 | Phase | Threshold | Purpose |
 |-------|-----------|---------|
-| Early check | max(10, 2%) chunks | Error detection only (corrupt metadata, wrong session) |
+| Early check | max(10, 2%) chunks | Repeated on each new chunk until a first block decodes, which proves the stream is decodable |
 | First decode | 110% of total blocks | High-probability complete decode |
 | Incremental | max(10, 5%) additional chunks | Finish remaining blocks if first attempt incomplete |
 
@@ -554,7 +554,8 @@ To prevent pathologically high-degree chunks that waste QR capacity and rarely h
 Max Degree = min(
     ADAPTIVE_MULTIPLIER × √k,     // Scale with block count (2.5 × √k)
     MAX_ADAPTIVE_DEGREE,           // Hard cap at 40
-    (QR_capacity - overhead) / 2   // Fit in QR code (2 bytes per index)
+    (QR_capacity - overhead - block_size) / 2,  // Fit in QR code (2 bytes per index)
+    k                              // No more than the number of blocks
 )
 
 Clamped to: MIN_ADAPTIVE_DEGREE (8) ≤ max_degree ≤ MAX_ADAPTIVE_DEGREE (40)
@@ -620,7 +621,7 @@ Each fountain chunk is serialized into a compact binary format for QR encoding:
 
 ### Metadata JSON Structure
 
-The first QR code contains JSON metadata:
+The first QR code contains the prefix `OFFMETA_v1:` followed by JSON metadata:
 
 ```
 ┌─────────────────────────────────────────────────────────────────────────────┐
@@ -628,26 +629,23 @@ The first QR code contains JSON metadata:
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                              │
 │   {                                                                          │
-│     "type": "fountain_metadata",                                            │
-│     "sessionId": "a1b2c3d4",           // 8-char lowercase hex string       │
-│                                        // (unique transfer identifier)      │
-│     "fileName": "document.pdf",         // Original filename                │
-│     "totalSize": 125000,                // File size in bytes               │
-│     "blockSize": 400,                   // Bytes per block                  │
-│     "totalBlocks": 313,                 // Total block count                │
-│     "checksum": "e8f4a2b1",             // Whole-file CRC32, 8-char         │
-│                                        // lowercase hex (e.g., "e8f4a2b1") │
-│     "seedOffset": 12345,                // Session random offset            │
-│                                                                              │
-│     // Part-based mode only:                                                │
-│     "totalParts": 3,                    // Number of parts                  │
-│     "partSize": 512000,                 // Bytes per part                   │
-│     "partChecksums": [                  // Per-part CRC32 checksums,        │
-│       "a1b2c3d4",                       // each 8-char lowercase hex        │
-│       "e5f6a7b8",                                                           │
-│       "c9d0e1f2"                                                            │
-│     ]                                                                        │
-│   }                                                                          │
+│     "type": "METADATA",                                                     │
+│     "mode": "fountain",                                                     │
+│     "version": 1,                                                           │
+│     "sessionId": 41394,             // Random uint16                        │
+│     "fileName": "document.pdf",     // Original filename                    │
+│     "fileType": "application/pdf",                                          │
+│     "fileSize": 2500000,            // File size in bytes                   │
+│     "timestamp": 1767225600000,                                             │
+│     "totalSourceBlocks": 2500,      // Blocks in the whole file             │
+│     "blockSize": 1000,              // Bytes per block                      │
+│     "chunkSize": 1000,              // Same as blockSize                    │
+│     "checksumAlg": "crc32",                                                 │
+│     "checksum": "e8f4a2b1",         // Whole-file CRC32, 8 hex digits       │
+│     "feedbackEnabled": true,        // Interactive mode                     │
+│     "partBasedMode": true,          // Same as feedbackEnabled              │
+│     "partSize": 1048576             // Bytes per part; Interactive only     │
+│   }                                                                         │
 │                                                                              │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -659,29 +657,28 @@ The first QR code contains JSON metadata:
 │                    FEEDBACK FORMATS                                          │
 ├─────────────────────────────────────────────────────────────────────────────┤
 │                                                                              │
-│   Part-Complete Feedback:                                                   │
-│   {                                                                          │
+│   Part-Complete Feedback (Receiver → Sender):                               │
+│   {                                                                         │
 │     "type": "FOUNTAIN_FEEDBACK",                                            │
 │     "mode": "part-complete",                                                │
-│     "sessionId": "a1b2c3d4",                                               │
+│     "sessionId": 41394,                                                     │
 │     "sequence": 1,                                                          │
 │     "currentPart": 0,                                                       │
 │     "totalParts": 3                                                         │
-│   }                                                                          │
-│                                                                              │
-│   Full-Complete Feedback:                                                   │
-│   {                                                                          │
-│     "type": "transfer_complete",                                            │
-│     "sessionId": "a1b2c3d4",                                                │
-│     "fileChecksum": "e8f4a2b1"          // Verified whole-file checksum     │
-│   }                                                                          │
-│                                                                              │
+│   }                                                                         │
+│                                                                             │
 │   Acknowledgment (Sender → Receiver):                                       │
-│   {                                                                          │
-│     "type": "ack",                                                          │
-│     "sessionId": "a1b2c3d4"                                                 │
-│   }                                                                          │
-│                                                                              │
+│   {                                                                         │
+│     "type": "SENDER_FEEDBACK",                                              │
+│     "sessionId": 41394,                                                     │
+│     "sequence": 1,                                                          │
+│     "command": "acknowledge",                                               │
+│     "acknowledgedSequence": 1,                                              │
+│     "message": "Part 1 complete. Moving to part 2.",                        │
+│     "partTransition": true,                                                 │
+│     "newPartIndex": 1                                                       │
+│   }                                                                         │
+│                                                                             │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -699,7 +696,7 @@ The first QR code contains JSON metadata:
 │   Layer 2: Per-Part CRC32 (part-based mode)                                 │
 │   └── Validates reconstructed part data matches expected                    │
 │       └── Allows early detection before full file complete                  │
-│       └── Enables memory release after part verified                        │
+│       └── Lets the decoder drop the part's blocks                           │
 │                                                                              │
 │   Layer 3: Whole-File CRC32                                                 │
 │   └── Final validation of entire reconstructed file                         │
@@ -766,8 +763,8 @@ This mode intentionally favors low interaction and fast completion for small cop
 
 ### When and Why Parts are Used
 
-Large files are divided into parts to enable:
-- **Bounded memory usage**: Only one part's blocks in memory at a time
+Interactive mode divides files into parts to enable:
+- **Smaller decoding state**: The receiver holds only the current part's blocks; completed parts are kept as plain bytes until the file is assembled
 - **Incremental progress**: Verify parts independently
 - **Faster feedback**: Report part completion without waiting for full file
 - **Streaming operation**: Start processing while still receiving
@@ -797,19 +794,21 @@ Large files are divided into parts to enable:
 │                                              ▼                               │
 │   Part 2:                               [Encode] ──► [Transfer] ──► [✓]    │
 │                                                                              │
-│   Memory at any time: ~512 KB (one part) + overhead                         │
+│   Blocks being decoded at any time: one part (512 KB)                       │
 │                                                                              │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Part-Level Checksum Validation
 
-Each part has its own CRC32 checksum included in metadata. When a part's blocks are all decoded:
+Each part has its own CRC32 checksum, carried in every chunk of that part. When a part's blocks are all decoded:
 1. Concatenate blocks for that part
 2. Compute CRC32 of part data
 3. Compare against expected part checksum
 4. If match: part is verified, can notify sender
-5. If mismatch: continue receiving chunks (may have decoding errors)
+5. If mismatch: the transfer stops with an error
+
+The last part is not checked on its own: the whole-file checksum covers it.
 
 ### Memory Optimization Through Streaming
 
@@ -840,19 +839,18 @@ Each part has its own CRC32 checksum included in metadata. When a part's blocks 
 │   │ │                               └──────────┘                            │
 │     └───────────────────────────────────────────────────────► Time          │
 │                                                                              │
-│   Peak memory: ~partSize + pending chunks (not full fileSize)               │
+│   Completed parts stay as plain bytes until the file is assembled           │
 │                                                                              │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
 
 ### Part Transition Protocol
 
-When sender detects part completion (via feedback or time-based):
-1. Encoder marks current part as complete
-2. Source blocks for completed part can be released (optional)
-3. Encoder begins generating chunks for next part
-4. Part metadata in chunks updates to indicate new part number
-5. Receiver detects part change, initializes new part decoder state
+When the sender gets the receiver's feedback for a part:
+1. Encoder begins generating chunks for the next part
+2. Part metadata in chunks updates to indicate the new part number
+3. Sender shows an ACK naming the new part
+4. Receiver scans the ACK and starts decoding the new part
 
 ---
 
@@ -882,7 +880,7 @@ Feedback enables coordination between sender and receiver for part-based transfe
 │                                                                              │
 │   Feedback enables:                                                          │
 │   • Part completion notification → Sender advances to next part             │
-│   • Transfer completion → Sender displays ACK                               │
+│   • Sender displays ACK → Receiver moves to next part                       │
 │                                                                              │
 │   Two input methods for sender:                                              │
 │   • Camera scan: Point camera at receiver's feedback QR                     │
@@ -908,7 +906,7 @@ Both methods provide the same information to the sender and trigger identical ac
 flowchart TD
     A[Receiver completes part] --> B[Verify part checksum]
     B --> C{Checksum valid?}
-    C -->|No| D[Continue scanning<br/>Report error]
+    C -->|No| D[Stop the transfer<br/>Report error]
     C -->|Yes| E[Generate feedback QR<br/>+ confirmation code]
     E --> F[Display feedback card]
     F --> G{Sender input method?}
@@ -928,11 +926,11 @@ flowchart TD
 
 **Step-by-step:**
 
-1. **Receiver completes part**: All blocks for current part are decoded
+1. **Receiver completes part**: All blocks for the current part are decoded, and it isn't the last one
 2. **Checksum verification**: Computed CRC32 compared against expected value
 3. **Feedback generation**: Receiver displays:
    - Amber QR code containing part completion data
-   - Short confirmation code (e.g., "A3X9") for manual entry
+   - Short confirmation code (e.g., "A3-F9") for manual entry
 4. **Sender receives feedback** (one of two methods):
    - **Camera**: Scans the amber feedback QR
    - **Manual**: Clicks "Manual Input" and types the confirmation code
@@ -954,7 +952,7 @@ When the sender doesn't have a camera (or prefers not to use it):
 │   │  [Feedback QR]      │                │  Manual Input Mode  │            │
 │   │                     │    visually    │                     │            │
 │   │  Confirmation Code: │ ───────────►   │  Enter code: [____] │            │
-│   │      A3X9           │   (side by     │                     │            │
+│   │      A3-F9          │   (side by     │                     │            │
 │   │                     │    side)       │  [Submit]           │            │
 │   └─────────────────────┘                └─────────────────────┘            │
 │                                                                              │
@@ -965,9 +963,8 @@ When the sender doesn't have a camera (or prefers not to use it):
 ```
 
 **Confirmation code properties:**
-- Short (4-6 characters) for easy typing
-- Alphanumeric, avoiding ambiguous characters (0/O, 1/I/l)
-- Derived from session ID, part index, and sequence number
+- Four hexadecimal digits with a hyphen, for easy typing
+- A CRC16 of the feedback: session ID, sequence number, part index, part count and message type
 - Validates that the correct feedback is being acknowledged
 
 ### ACK Protocol
@@ -1003,9 +1000,9 @@ After receiving feedback (via camera or manual input), the sender displays an AC
 
 | Component | Memory | Mode |
 |-----------|--------|------|
-| Encoder - blocks | O(file_size) | Single mode |
-| Encoder - blocks | O(part_size) | Part-based mode |
-| Decoder - decoded blocks | O(file_size) | Always |
+| Encoder - blocks | O(file_size) | Both modes; part-based mode also keeps the original file |
+| Decoder - decoded blocks | O(file_size) | Single mode |
+| Decoder - decoded blocks | O(part_size) | Part-based mode, plus the completed parts' bytes |
 | Decoder - pending chunks | O(pending_count × block_size) | Cleared as blocks decode |
 | Decoder - chunk indices | O(pending_count × avg_degree) | Metadata for pending |
 
@@ -1027,12 +1024,11 @@ After receiving feedback (via camera or manual input), the sender displays an AC
 │   Optimal: Display FPS ≈ Camera FPS for maximum throughput                  │
 │                                                                              │
 │   Typical rates:                                                             │
-│   • QR display: 5-15 FPS                                                    │
+│   • QR display: 25 FPS by default (1-60)                                    │
 │   • Camera capture: 15-30 FPS                                               │
-│   • Effective unique chunks/sec: 5-15                                       │
 │                                                                              │
 │   Throughput = chunks/sec × chunk_data_size                                 │
-│   Example: 10 chunks/sec × 400 bytes = 4 KB/sec                             │
+│   Upper limit: 25 chunks/sec × 1000 bytes = 25 KB/sec                       │
 │                                                                              │
 └─────────────────────────────────────────────────────────────────────────────┘
 ```
@@ -1045,44 +1041,33 @@ After receiving feedback (via camera or manual input), the sender displays an AC
 
 | Parameter | Default | Valid Range | Description |
 |-----------|---------|-------------|-------------|
-| `block_size` | 400 bytes | 64–4096 bytes (positive int) | Size of each source block. Too small = high overhead; too large = memory/latency issues |
+| `block_size` | 1000 bytes | Positive int | Size of each source block. Too small = high overhead; too large = memory/latency issues |
 | `c` | 0.2 | >0 (typical 0.01–1.0) | Robust Soliton constant; influences spike magnitude in degree distribution |
 | `delta` | 0.01 | (0, 1) (typical 1e-6–0.1) | Failure probability parameter; lower = more reliable but higher overhead |
 | `degree1_rate` | 0.08 (8%) | [0, 1] | Probability of forcing degree-1 chunks. Sum with `low_degree_rate` must be ≤1.0 |
 | `low_degree_rate` | 0.18 (18%) | [0, 1] | Probability of forcing degree 2-3 chunks. Sum with `degree1_rate` must be ≤1.0; remaining probability uses higher degrees from Robust Soliton |
-| `seed_offset` | random | Non-negative int | Session-unique integer/nonce to offset chunk seeds for transfer isolation |
+| `seed_offset` | from the timestamp | Non-negative int | Session-unique integer/nonce to offset chunk seeds for transfer isolation |
 
 ### QR Capacity Constraints
 
 | Parameter | Default | Description |
 |-----------|---------|-------------|
-| `max_qr_data_size` | 2953 bytes | Maximum QR code binary capacity (version 40-L) |
+| `max_qr_data_size` | 1000 bytes | Largest chunk a QR code should hold. The file sender passes 1771: 60% of the 2953 bytes a version 40-L code can hold |
 | `fixed_overhead` | 10 bytes | Header bytes per chunk (magic 2 + seed 2 + degree 1 + numIndices 1 + CRC32 4) |
-| `part_overhead` | 8 bytes | Additional overhead in part-based mode (currentPart 2 + totalParts 2 + partChecksum 4) |
-| `effective_payload` | variable | Payload for chunk data, computed as: `max_qr_data_size - fixed_overhead - part_overhead - (degree × 2)` where `degree` is the chunk's degree and each index uses 2 bytes |
+| `part_overhead` | 0 bytes | Room to allow for the 8 bytes of part metadata (currentPart 2 + totalParts 2 + partChecksum 4) when capping the degree |
 
-**Effective payload calculation:**
-```
-usable_payload = max_qr_data_size - fixed_overhead - part_overhead - (degree × 2)
-
-Example (single mode, degree=10):
-  2953 - 10 - 0 - (10 × 2) = 2923 bytes
-
-Example (part-based mode, degree=10):
-  2953 - 10 - 8 - (10 × 2) = 2915 bytes
-
-Example (part-based mode, degree=40):
-  2953 - 10 - 8 - (40 × 2) = 2855 bytes
-```
+A chunk always carries one block, so its size is `fixed_overhead + part metadata + (degree × 2) + block_size`. The largest degree, 40, gives 10 + 8 + 80 + 1000 = 1098 bytes, well inside the 1771 the file sender allows.
 
 ### Part Size Options
 
-| File Size | Recommended Part Size | Rationale |
-|-----------|----------------------|-----------|
-| < 500 KB | No parts (single mode) | Overhead not worth it |
-| 500 KB - 2 MB | 512 KB | Good balance |
-| 2 MB - 10 MB | 1 MB | Larger parts, fewer transitions |
-| > 10 MB | 2 MB | Memory-bounded streaming |
+Interactive mode lets the sender choose the part size. One-Way mode has no parts.
+
+| Part Size | Notes |
+|-----------|-------|
+| 1 MB | Default |
+| 512 KB | Advanced option |
+| 256 KB | Advanced option |
+| 32 KB | Advanced option, for testing |
 
 ### Decoder Tuning Parameters
 
@@ -1096,13 +1081,13 @@ Example (part-based mode, degree=40):
 
 ## Summary
 
-The offline file transfer system combines fountain codes with QR-based visual communication to enable secure, network-free file sharing. Key architectural decisions include:
+The offline file transfer system combines fountain codes with QR-based visual communication to enable network-free file sharing. Key architectural decisions include:
 
 1. **Rateless fountain codes** allow flexible, order-independent chunk reception
 2. **WebAssembly core** provides near-native performance in browsers
 3. **Web Workers** keep the UI responsive during heavy encoding/decoding
-4. **Part-based streaming** enables large file transfers with bounded memory
+4. **Part-based mode** decodes and verifies a file one part at a time
 5. **Layered checksums** ensure data integrity at multiple levels
-6. **Bidirectional feedback** optimizes transfer efficiency when possible
+6. **Bidirectional feedback** tells the sender when to move to the next part
 
-The system gracefully degrades when feedback isn't available (sender has no camera), still completing transfers through the probabilistic properties of fountain codes.
+A sender without a camera can type in the receiver's confirmation code instead of scanning it. One-Way mode needs no feedback at all.

@@ -83,13 +83,13 @@ export default function HomePage() {
               QR Secure Share
             </h1>
             <p className="mt-4 text-lg leading-7 text-slate-600">
-              Generate, scan, and transfer data securely using QR codes.
+              Generate, scan, and transfer data using QR codes.
               <span className="block mt-1 font-medium text-slate-900">
                 Works completely offline with client-side only processing.
               </span>
               <span className="block mt-1 text-sm text-slate-500 italic">
-                Processed entirely on your device — nothing is ever sent to a
-                server.
+                Processed entirely on your device — your files and text are
+                never sent to a server.
               </span>
             </p>
             <div className="mt-8 flex items-center justify-center gap-x-4">

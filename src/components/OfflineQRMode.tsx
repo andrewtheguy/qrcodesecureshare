@@ -122,7 +122,7 @@ export function OfflineQRMode({ file, onReset }: OfflineQRModeProps) {
           transferMode === 'fountain-feedback' ||
           transferMode === 'fountain-simple'
         ) {
-          // Fountain metadata requires computing totalSourceBlocks using blockSize (600) logic similar to FountainQRSender
+          // Fountain metadata requires computing totalSourceBlocks the way FountainQRSender does
           const arrayBuffer = await file.arrayBuffer();
           const size = arrayBuffer.byteLength;
           const totalSourceBlocks = Math.ceil(size / DEFAULT_BLOCK_SIZE);
@@ -642,8 +642,8 @@ export function OfflineQRMode({ file, onReset }: OfflineQRModeProps) {
               <div className="space-y-4 w-full max-w-sm text-center">
                 <p className="text-sm text-muted-foreground">
                   {metadataLoading
-                    ? 'Generating secure metadata...'
-                    : 'Scan this code with the receiver device to initialize the secure channel.'}
+                    ? 'Preparing the transfer code...'
+                    : 'Scan this code with the receiver device to start the transfer.'}
                 </p>
 
                 {(transferMode === 'fountain-feedback' ||

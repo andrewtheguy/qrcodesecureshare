@@ -84,7 +84,7 @@ export default defineConfig({
         name: 'QR Code Secure Share',
         short_name: 'QR Secure',
         description:
-          'QR Scanner with secure file transfer via QR codes offline',
+          'Make and scan QR codes, and transfer files offline with animated QR codes',
         theme_color: '#000000',
         background_color: '#000000',
         display: 'standalone',

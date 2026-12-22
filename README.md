@@ -8,11 +8,13 @@ Offline file transfer and QR code generation. Share files between devices using 
 
 ### Text QR Generator
 - Generate QR codes from text or URLs
+- Text too long for one code is shown as an animated stream of codes
 
 ### Offline File Transfer
 - Transfer files using QR codes only - no internet, servers, or third-party services
 - Fountain codes (LT codes) for robust large file transfers with error correction
-- Sequential QR mode for simpler transfers
+- Interactive mode, up to 5 MB: the receiver tells the sender when each part has arrived, by QR code or a short typed code
+- One-Way mode, up to 2 MB: the sender streams codes with nothing sent back
 - CRC32 checksums for data integrity verification
 
 ### QR Scanner
@@ -56,9 +58,9 @@ bun run build
 ## Usage
 
 ### Generate QR Code
-1. Go to "Generate QR Code" tab
+1. Go to "Generate QR" tab
 2. Enter text or URL
-3. Download or share the QR code
+3. Download the QR code as an SVG, or scan it from the screen
 
 ### Scan QR Code
 1. Go to "Scan QR" tab
@@ -68,11 +70,12 @@ bun run build
 ### Send File (Offline Transfer)
 1. Go to "Send File" tab
 2. Select a file to transfer
-3. Choose transfer mode (Fountain Code recommended for large files)
-4. Display animated QR codes for receiver to scan
+3. Choose Interactive (recommended) or One-Way
+4. Let the receiver scan the metadata QR code, then the animated QR codes
+5. In Interactive mode, scan or type in the code the receiver shows after each part
 
 ### Receive File
-1. Go to "Send File" > "Receive a file"
+1. Go to "Send File" > "Offline Receive"
 2. Scan the metadata QR code from sender
 3. Continue scanning animated QR codes until transfer completes
 4. Download the reconstructed file
@@ -96,8 +99,9 @@ wasm/
 
 ## Performance
 
-- QR decoding runs in a Web Worker that reads one camera frame at a time and
-  skips to the newest frame when it frees up.
+- QR decoding runs in Web Workers (two while receiving a file, otherwise one).
+  Each reads one camera frame at a time and skips to the newest frame when it
+  frees up.
 - The file-transfer receiver offers every new camera frame; the other scanners
   read at most 8 to 10 frames per second.
 - Phones ask the camera for a lower resolution while receiving a file.
@@ -109,7 +113,9 @@ Planned work is in [docs/roadmap.md](docs/roadmap.md).
 - **Offline by design**: No servers or internet required for file transfers
 - **Local processing**: All QR operations happen in-browser via WebWorkers
 - **No intermediaries**: Data stays on participating devices only
-- **Integrity checks**: CRC32 checksums verify transfer completeness
+- **Integrity checks**: CRC32 checksums catch corrupted or incomplete transfers
+- **Not encrypted**: Anyone who can see or record the sender's screen can read
+  the data in the QR codes
 
 ## Development
 
