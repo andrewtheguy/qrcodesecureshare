@@ -1,0 +1,34 @@
+# QR Secure Share
+
+> A free web app that makes and scans QR codes, and moves small files between two devices with animated QR codes, with no network connection between them. Everything is processed in the browser; nothing is sent to a server.
+
+The app runs in JavaScript, so its pages have no text until it starts. This file describes them.
+
+## What it does
+
+- Makes a QR code from text or a URL. Text too long for one code is shown as an animated stream of codes.
+- Scans QR codes with the camera or from an uploaded image.
+- Transfers a file offline: the sending device shows a stream of QR codes and the receiving device's camera reads them and rebuilds the file. Fountain codes (LT codes) mean missed frames don't matter, and CRC32 checksums verify the result.
+- Installs as a progressive web app and works offline once loaded.
+
+## File transfer modes
+
+- Interactive (recommended): files up to 5 MB. The receiver tells the sender which parts it has, by a QR code the sender scans or a short code typed in by hand, so the sender doesn't need a camera.
+- One-Way: files up to 2 MB. The sender streams codes until the receiver has the whole file, with nothing sent back.
+
+## Privacy and limits
+
+- Files and text stay on the devices taking part. There is no account, server or third-party service.
+- The QR codes are not encrypted: anyone who can see or record the sender's screen can read the data.
+- For larger files, or devices that are not side by side, the same developer's pTransfer (https://ptransfer.app/) sends end-to-end encrypted files over a network.
+
+## Pages
+
+- [Home](https://qrsecure.app/): what the app offers
+- [Generate](https://qrsecure.app/generate): make a QR code from text or a URL
+- [Transfer](https://qrsecure.app/transfer): send or receive a file with animated QR codes
+
+## Source
+
+- [andrewtheguy/qrcodesecureshare](https://github.com/andrewtheguy/qrcodesecureshare): source code and documentation
+- [How the offline transfer works](https://github.com/andrewtheguy/qrcodesecureshare/blob/main/docs/fountain-code-architecture.md): the QR stream, its data format and the fountain codes

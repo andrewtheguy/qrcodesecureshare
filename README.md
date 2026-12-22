@@ -156,6 +156,11 @@ bun run preview
 # Deploy dist/ folder to any static hosting
 ```
 
+`public/robots.txt` welcomes search engines and AI crawlers, `public/sitemap.xml`
+lists the pages to index, and `public/llms.txt` describes the app for language
+models, which mostly don't run JavaScript and find no text in the pages. Update
+`llms.txt` when what it says changes, and both when a page is added.
+
 `.github/workflows/format.yml` runs `bun run format:check` on every push to
 `main` and on pull requests.
 

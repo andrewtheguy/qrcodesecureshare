@@ -73,6 +73,10 @@ export default defineConfig({
       workbox: {
         // Cache all static assets including workers and WASM
         globPatterns: ['**/*.{js,css,html,ico,png,svg,woff,woff2,wasm}'],
+        // A navigation to a file — sitemap.xml, robots.txt, llms.txt — goes to
+        // the server; otherwise the app shell answers it and the app shows its
+        // not-found page. No app route has a dot in it.
+        navigateFallbackDenylist: [/\.[^/]+$/],
         // Increase max file size cap for cached WASM modules
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024, // 5MB
       },
