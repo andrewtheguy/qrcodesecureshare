@@ -159,15 +159,30 @@ bun run preview
 `.github/workflows/format.yml` runs `bun run format:check` on every push to
 `main` and on pull requests.
 
-### Cloudflare Pages
+### Cloudflare Workers
 
-- Build command `bun run build:cloud`, output directory `dist`, root directory
-  `/`. Set `BUN_VERSION` to the version in `packageManager` in `package.json`.
+The site is static files with no Worker script; `wrangler.jsonc` says how they
+are served, and at which domain. To deploy from Git, create a Worker named
+`qrcodesecureshare` from the repository with Workers Builds:
+
+- Build command: `bun install --frozen-lockfile && bun run build:cloud`
+- Deploy command: `bunx wrangler deploy`
+- Build variable: `BUN_VERSION` set to the version in `packageManager` in
+  `package.json`
+
+How that build gets its tools:
+
 - `cloud_build.sh` installs rustup with no default toolchain, runs
   `rustup toolchain install` in `wasm/fountain` to get the toolchain and target
   its `rust-toolchain.toml` pins, then runs `bun run build`.
 - `wasm-pack` downloads its binary in a postinstall script, which Bun runs only
   because `package.json` lists it in `trustedDependencies`.
+
+To deploy from a checkout, log in once with `bunx wrangler login`, then:
+
+```bash
+bun run build && bunx wrangler deploy
+```
 
 ## License
 

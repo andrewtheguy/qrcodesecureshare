@@ -16,9 +16,9 @@ function git(command: string): string | null {
 }
 
 function getGitCommitHash(): string {
-  // Cloudflare Pages exposes the deployed commit via this env var. Local builds
+  // Workers Builds exposes the deployed commit via this env var. Local builds
   // fall back to `git`, then to a placeholder if that is unavailable too.
-  const cfSha = process.env.CF_PAGES_COMMIT_SHA;
+  const cfSha = process.env.WORKERS_CI_COMMIT_SHA;
   if (cfSha) return cfSha.slice(0, 7);
   return git('git rev-parse --short HEAD') ?? 'local';
 }

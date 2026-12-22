@@ -23,8 +23,8 @@
   `rust-toolchain.toml` (stable, `wasm32-unknown-unknown`), which rustup reads
   wherever the app is built. Rustup finds that file from the working directory,
   not from a manifest path, so every cargo and wasm-pack script `cd`s into
-  `wasm/fountain` first; Cloudflare Pages has no default toolchain to fall back
-  on.
+  `wasm/fountain` first; the Cloudflare Workers build has no default toolchain
+  to fall back on.
 - Initialise every wasm-bindgen module with its binary's URL from a Vite `?url`
   import (`init({ module_or_path: url })`), never with the glue's default
   `new URL(..., import.meta.url)` lookup.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# The Cloudflare Pages build (`bun run build:cloud`). Its image has no Rust, so
+# The Cloudflare Workers build (`bun run build:cloud`). Its image has no Rust, so
 # this installs rustup first; the toolchain and the wasm target themselves come
 # from wasm/fountain/rust-toolchain.toml.
 set -ex
